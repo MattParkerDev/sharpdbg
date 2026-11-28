@@ -31,7 +31,6 @@ public static class OtherThreadBreakpointDuringStepClass
 		started.SignalAndWait();
 		while (_stopWorker is false)
 		{
-			// The test reads the local: evaluating the static field takes func-evals, which let the stepping thread run
 			var hit = _workerHits;
 			_workerHits = hit + 1;
 			for (var spin = 0; spin < 200000; spin++) { }

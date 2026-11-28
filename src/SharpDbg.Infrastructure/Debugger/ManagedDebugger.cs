@@ -307,6 +307,7 @@ public partial class ManagedDebugger
 	{
 		Guard.Against.Null(CorProcess);
 		if (TryReportHeldStepStop()) return;
+		RestoreThreadStatesAfterEvaluations();
 		CorProcess.Continue(false);
 	}
 
@@ -371,6 +372,7 @@ public partial class ManagedDebugger
 		Guard.Against.Null(CorProcess);
 		_variableManager.ClearAndDisposeHandleValues();
 		_frameReferenceManager.Clear();
+		RestoreThreadStatesAfterEvaluations();
 		SetThreadsToResume(threadId, singleThread);
 
 		// The runtime counts stops, and only reports a superfluous continue when the count is zero, i.e. the process is already running.
@@ -388,7 +390,7 @@ public partial class ManagedDebugger
 	private int? _singleThreadRunThreadId;
 	private bool OtherThreadsSuspended => _singleThreadRunThreadId is not null;
 
-	// The debug states last until changed, so the continues the debugger makes on its own while a step goes on, and evaluations, keep them
+	// The debug states last until changed, so the continues the debugger makes on its own while a step goes on keep them
 	private void SetThreadsToResume(int threadId, bool singleThread)
 	{
 		Guard.Against.Null(CorProcess);
@@ -409,6 +411,61 @@ public partial class ManagedDebugger
 			CorProcess.SetAllThreadsDebugState(CorDebugThreadState.THREAD_RUN, null!);
 			_singleThreadRunThreadId = null;
 		}
+	}
+
+	// Kept until the next continue, so further evaluations on the same thread don't set the states again
+	private int? _evaluationThreadId;
+	private bool _threadStatesChangedForEvaluation;
+
+	// Otherwise the evaluation's continue runs every thread, and a stepping thread could leave the frame it is stepping in
+	internal int? RunOnlyThreadForEvaluation(ICorDebugThread thread)
+	{
+		var previousThreadId = _evaluationThreadId;
+		if (previousThreadId == thread.Id) return null;
+		Guard.Against.Null(CorProcess);
+		var result = CorProcess.TrySetAllThreadsDebugState(CorDebugThreadState.THREAD_SUSPEND, thread);
+		if (result is not Cor.S_OK) _logger?.Invoke($"Unable to suspend the other threads for an evaluation on thread {thread.Id}: {result}");
+		// The thread may have been suspended by a single-thread request on another thread
+		thread.TrySetDebugState(CorDebugThreadState.THREAD_RUN);
+		_evaluationThreadId = thread.Id;
+		_threadStatesChangedForEvaluation = true;
+		return previousThreadId;
+	}
+
+	// The evaluation may be waiting on another thread, e.g. for a lock or runtime shutdown
+	internal void LetAllThreadsRunForEvaluationAbort(ICorDebugEval eval)
+	{
+		Guard.Against.Null(CorProcess);
+		_logger?.Invoke("The evaluation timed out: running all threads while it is aborted");
+		// The states only change while the process is stopped
+		var stopResult = CorProcess.TryStop(0);
+		CorProcess.TrySetAllThreadsDebugState(CorDebugThreadState.THREAD_RUN, null!);
+		_evaluationThreadId = null;
+		_threadStatesChangedForEvaluation = true;
+		eval.TryAbort();
+		if (stopResult is Cor.S_OK) CorProcess.TryContinue(false);
+	}
+
+	// Not during an evaluation, as continuing from the events its code raises must still only run its thread
+	private void RestoreThreadStatesAfterEvaluations()
+	{
+		if (_threadStatesChangedForEvaluation is false || _run is RunState.Evaluating) return;
+		Guard.Against.Null(CorProcess);
+		_evaluationThreadId = null;
+		_threadStatesChangedForEvaluation = false;
+		if (_singleThreadRunThreadId is { } threadId)
+		{
+			if (TryGetThread(threadId) is { } thread)
+			{
+				CorProcess.TrySetAllThreadsDebugState(CorDebugThreadState.THREAD_SUSPEND, thread);
+				thread.TrySetDebugState(CorDebugThreadState.THREAD_RUN);
+				return;
+			}
+			// Suspending every thread would leave none to run
+			_logger?.Invoke($"Thread {threadId}, the only thread running, has exited: running all threads");
+			_singleThreadRunThreadId = null;
+		}
+		CorProcess.TrySetAllThreadsDebugState(CorDebugThreadState.THREAD_RUN, null!);
 	}
 
 	/// <summary>
@@ -689,8 +746,10 @@ public partial class ManagedDebugger
 		while (_runtimeEventChannel.Reader.TryRead(out _)) { }
 
 		// Detach from the process
-		if (OtherThreadsSuspended) debugging.Process.TrySetAllThreadsDebugState(CorDebugThreadState.THREAD_RUN, null!);
+		if (OtherThreadsSuspended || _threadStatesChangedForEvaluation) debugging.Process.TrySetAllThreadsDebugState(CorDebugThreadState.THREAD_RUN, null!);
 		_singleThreadRunThreadId = null;
+		_evaluationThreadId = null;
+		_threadStatesChangedForEvaluation = false;
 		debugging.Process.TryDetach();
 		debugging.DebuggeeProcess?.Dispose();
 		_session = SessionState.Ended.Instance;
@@ -728,6 +787,19 @@ public sealed class EvalStatus
 	{
 		_debugger._run = new RunState.Evaluating(_debugger._run);
 		return new EvaluationScope(_debugger);
+	}
+
+	internal RunOnlyThreadScope RunOnlyThread(ICorDebugThread thread) => new(_debugger, _debugger.RunOnlyThreadForEvaluation(thread));
+
+	internal void LetAllThreadsRunForAbort(ICorDebugEval eval) => _debugger.LetAllThreadsRunForEvaluationAbort(eval);
+
+	internal readonly struct RunOnlyThreadScope(ManagedDebugger debugger, int? previousThreadId) : IDisposable
+	{
+		public void Dispose()
+		{
+			// Nested in an evaluation on another thread, which must be able to run again
+			if (previousThreadId is { } threadId && debugger.TryGetThread(threadId) is { } thread) debugger.RunOnlyThreadForEvaluation(thread);
+		}
 	}
 
 	internal readonly struct EvaluationScope(ManagedDebugger debugger) : IDisposable

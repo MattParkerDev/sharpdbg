@@ -56,6 +56,55 @@ public class OtherThreadBreakpointDuringStepTests(ITestOutputHelper testOutputHe
 		workerHitsSeen.Should().Equal(Enumerable.Range(workerHitsSeen[0], workerHitsSeen.Count));
 	}
 
+	// If the stepping thread runs during an evaluation on the worker, it can end up in runtime code, where the next step fails
+	[Fact]
+	public async Task StepOver_AfterAnEvaluationOnAnotherThread_SteppingThreadHasNotMoved()
+	{
+		var startSuspended = true;
+		var (host, adapter, p2) = TestHelper.GetRunningDebugProtocolHost(testOutputHelper, startSuspended);
+		using var _ = adapter;
+		using var __ = new ProcessKiller(p2);
+		using var ___ = host;
+
+		await host
+			.WithInitializeRequest()
+			.WithAttachRequest(p2.Id)
+			.WaitForInitializedEvent();
+
+		host
+			.WithBreakpointsRequest(SourcePath, [new SharpDbgBreakpointRequest(StepsInitLine)])
+			.WithConfigurationDoneRequest()
+			.WithOptionalResumeRuntime(p2.Id, startSuspended);
+
+		var stoppedEvent = await host.WaitForStoppedEvent();
+		stoppedEvent.ReadStopInfo().line.Should().Be(StepsInitLine);
+		var steppingThreadId = stoppedEvent.ThreadId!.Value;
+		host.WithBreakpointsRequest(SourcePath, [new SharpDbgBreakpointRequest(WorkerHitLine)]);
+
+		var evaluations = 0;
+		for (var step = 0; step < 300; step++)
+		{
+			host.WithStepOverRequest(steppingThreadId);
+			stoppedEvent = await host.WaitForStoppedEvent();
+			if (stoppedEvent.ThreadId == steppingThreadId)
+			{
+				stoppedEvent.Reason.Should().Be(StoppedEvent.ReasonValue.Step);
+				continue;
+			}
+			stoppedEvent.Reason.Should().Be(StoppedEvent.ReasonValue.Breakpoint);
+			var steppingFrameBefore = host.GetTopStackFrame(steppingThreadId);
+			var frameId = host.GetTopStackFrame(stoppedEvent.ThreadId!.Value).Id;
+			var hit = host.Evaluate(frameId, "hit").Result;
+			// Several times, to give the stepping thread time to move
+			for (var i = 0; i < 5; i++) host.Evaluate(frameId, "hit.ToString()").Result.Should().Be($"\"{hit}\"");
+			evaluations++;
+			var steppingFrameAfter = host.GetTopStackFrame(steppingThreadId);
+			(steppingFrameAfter.Name, steppingFrameAfter.Line, steppingFrameAfter.Column).Should().Be((steppingFrameBefore.Name, steppingFrameBefore.Line, steppingFrameBefore.Column));
+		}
+
+		evaluations.Should().BePositive();
+	}
+
 	// The test steps the main thread while a background thread (RunWorker) loops over a line with a breakpoint on it.
 	// Sometimes both happen in the same stop: the step finishes and the background thread hits its breakpoint. The debugger should report
 	// the breakpoint. The bug: it reports the step, then reports the breakpoint as soon as we step again, before the main thread has moved.

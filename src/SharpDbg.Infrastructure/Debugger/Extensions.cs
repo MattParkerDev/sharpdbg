@@ -193,19 +193,12 @@ public static class Extensions
 		startEval();
 
 		using var _ = evalStatus.BeginEvaluation();
-		// A thread a single-thread continue or step left suspended could not run its own evaluation
 		var thread = eval.Thread;
-		var wasSuspended = thread.DebugState is CorDebugThreadState.THREAD_SUSPEND;
-		if (wasSuspended) thread.DebugState = CorDebugThreadState.THREAD_RUN;
 		CorDebugManagedCallbackEventArgs evalEvent;
-		try
+		using (evalStatus.RunOnlyThread(thread))
 		{
 			thread.Process.Continue(false);
-			evalEvent = await WaitForEvalEventOrAbortAsync(eval, processEventsUntilEvalEventFunc());
-		}
-		finally
-		{
-			if (wasSuspended) thread.TrySetDebugState(CorDebugThreadState.THREAD_SUSPEND);
+			evalEvent = await WaitForEvalEventOrAbortAsync(eval, evalStatus, processEventsUntilEvalEventFunc());
 		}
 		if (evalEvent is EvalCompleteCorDebugManagedCallbackEventArgs completeEvent)
 		{
@@ -237,11 +230,11 @@ public static class Extensions
 
 	// An evaluation that does not complete in time is aborted, then rudely aborted. Either way the abort's own
 	// completion event is consumed here, so it is not mistaken for the result of a later evaluation
-	private static async Task<CorDebugManagedCallbackEventArgs> WaitForEvalEventOrAbortAsync(ICorDebugEval eval, Task<CorDebugManagedCallbackEventArgs> evalEventTask)
+	private static async Task<CorDebugManagedCallbackEventArgs> WaitForEvalEventOrAbortAsync(ICorDebugEval eval, EvalStatus evalStatus, Task<CorDebugManagedCallbackEventArgs> evalEventTask)
 	{
 		if (await CompletesWithinAsync(evalEventTask, EvalTimeout)) return await evalEventTask;
 
-		eval.TryAbort();
+		evalStatus.LetAllThreadsRunForAbort(eval);
 		if (await CompletesWithinAsync(evalEventTask, EvalAbortTimeout) is false)
 		{
 			eval.TryRudeAbort();

@@ -202,6 +202,7 @@ public partial class ManagedDebugger
 		if (TryReportHeldStepStop()) return;
 		_variableManager.ClearAndDisposeHandleValues();
 		_frameReferenceManager.Clear();
+		RestoreThreadStatesAfterEvaluations();
 
 		CorProcess.Continue(false);
 	}

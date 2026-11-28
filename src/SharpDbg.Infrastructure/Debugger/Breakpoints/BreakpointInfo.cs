@@ -54,6 +54,9 @@ public class BreakpointInfo
 	/// <summary>Hit count condition (e.g., ">=10", "==5", "%3")</summary>
 	public string? HitCondition { get; set; }
 
+	/// <summary>Message to log instead of stopping, making this a logpoint. Expressions in braces are evaluated, e.g. "x is {x}"</summary>
+	public string? LogMessage { get; set; }
+
 	/// <summary>Current hit count for this breakpoint</summary>
 	public int HitCount { get; set; }
 }

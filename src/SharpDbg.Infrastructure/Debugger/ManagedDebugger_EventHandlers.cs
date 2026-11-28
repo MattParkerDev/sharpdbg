@@ -223,8 +223,8 @@ public partial class ManagedDebugger
 		}
 
 		// A step that has already finished has a StepComplete queued, which arrives on the next Continue. The breakpoint was hit in
-		// that same stop, and is handled once the StepComplete arrives: checking its condition now would evaluate, and the
-		// evaluation's Continue would deliver the StepComplete in the middle of it.
+		// that same stop, and is handled once the StepComplete arrives: checking its condition or writing its logpoint message now
+		// would evaluate, and the evaluation's Continue would deliver the StepComplete in the middle of it.
 		// A breakpoint hit before the step finishes ends the step only if it stops, so a breakpoint whose condition is false leaves the
 		// step running, e.g. stepping over a method with a breakpoint inside it
 		if (_step.CorStepper is { IsActive: false })
@@ -329,7 +329,8 @@ public partial class ManagedDebugger
 	private async Task<bool> ProcessBreakpointHit(ICorDebugThread corThread, BreakpointInfo breakpoint)
 	{
 		// The condition is checked first - only hits where the condition holds count towards the hit condition.
-		// A condition that cannot be evaluated is reported, counts as a hit, and always stops, whatever the hit condition.
+		// A condition that cannot be evaluated is reported, counts as a hit, and always stops (or logs, for a logpoint), whatever the
+		// hit condition
 		var conditionFailed = false;
 		if (breakpoint.Condition is not null)
 		{
@@ -351,6 +352,13 @@ public partial class ManagedDebugger
 		if (conditionFailed is false && breakpoint.HitCondition is not null && EvaluateHitCondition(breakpoint.HitCount, breakpoint.HitCondition) is false)
 		{
 			_logger?.Invoke($"Hit count condition not met: count={breakpoint.HitCount}, condition={breakpoint.HitCondition}");
+			return false;
+		}
+
+		// A logpoint logs instead of stopping
+		if (breakpoint.LogMessage is not null)
+		{
+			await LogLogpointMessage(corThread, breakpoint);
 			return false;
 		}
 

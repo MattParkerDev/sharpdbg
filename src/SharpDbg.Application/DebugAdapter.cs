@@ -290,6 +290,14 @@ public class DebugAdapter : IDapRequestHandler
 				Output = output
 			});
 		};
+		_debugger.OnLogpointOutput += output =>
+		{
+			Connection.SendEvent(new OutputEvent
+			{
+				Category = OutputEvent.CategoryValue.Console,
+				Output = output
+			});
+		};
 		_debugger.OnImportantOutput += output =>
 		{
 			Connection.SendEvent(new OutputEvent
@@ -348,6 +356,7 @@ public class DebugAdapter : IDapRequestHandler
 			SupportsFunctionBreakpoints = true,
 			SupportsConditionalBreakpoints = true,
 			SupportsHitConditionalBreakpoints = true,
+			SupportsLogPoints = true,
 			SupportsEvaluateForHovers = true,
 			SupportsStepBack = false,
 			SupportsSetVariable = true,
@@ -473,7 +482,8 @@ public class DebugAdapter : IDapRequestHandler
 				ConvertClientLineToDebugger(bp.Line),
 				bp.Condition,
 				bp.HitCondition,
-				bp.Column is null ? null : ConvertClientColumnToDebugger(bp.Column.Value)))
+				bp.Column is null ? null : ConvertClientColumnToDebugger(bp.Column.Value),
+				bp.LogMessage))
 			.ToArray() ?? [];
 
 		return RunLocked<SetBreakpointsResponse>("Failed to set breakpoints", () =>

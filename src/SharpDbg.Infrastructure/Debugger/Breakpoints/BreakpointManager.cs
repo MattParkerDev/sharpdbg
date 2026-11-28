@@ -15,7 +15,7 @@ public class BreakpointManager
 	/// <summary>
 	/// Create a new breakpoint
 	/// </summary>
-	public BreakpointInfo CreateBreakpoint(string filePath, int line, int? column = null, string? condition = null, string? hitCondition = null)
+	public BreakpointInfo CreateBreakpoint(string filePath, int line, int? column = null, string? condition = null, string? hitCondition = null, string? logMessage = null)
 	{
 		lock (_lock)
 		{
@@ -30,6 +30,7 @@ public class BreakpointManager
 				RequestedColumn = column,
 				Condition = condition,
 				HitCondition = hitCondition,
+				LogMessage = string.IsNullOrEmpty(logMessage) ? null : logMessage,
 				HitCount = 0
 			};
 

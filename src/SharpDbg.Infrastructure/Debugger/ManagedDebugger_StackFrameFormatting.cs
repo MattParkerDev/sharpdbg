@@ -6,8 +6,21 @@ namespace SharpDbg.Infrastructure.Debugger;
 
 public partial class ManagedDebugger
 {
+	private enum MethodNameStyle
+	{
+		/// <summary>'Module.dll!Namespace.Type.Method&lt;T&gt;(ParamType paramName, ...)'</summary>
+		StackFrame,
+		/// <summary>'Namespace.Type.Method&lt;T&gt;', for a logpoint's $FUNCTION</summary>
+		Qualified,
+		/// <summary>'ReturnType Namespace.Type.Method&lt;T&gt;(ParamType paramName, ...)', for a logpoint's $CALLER</summary>
+		Signature
+	}
+
 	/// <summary>'Module.dll!Namespace.Type.Method&lt;T&gt;(ParamType paramName, ...)'.</summary>
-	private static string GetMethodFormattedName(ModuleInfo moduleInfo, int methodToken, IReadOnlyList<ICorDebugType> typeAndMethodTypeArguments)
+	private static string GetMethodFormattedName(ModuleInfo moduleInfo, int methodToken, IReadOnlyList<ICorDebugType> typeAndMethodTypeArguments) =>
+		GetMethodFormattedName(moduleInfo, methodToken, typeAndMethodTypeArguments, MethodNameStyle.StackFrame);
+
+	private static string GetMethodFormattedName(ModuleInfo moduleInfo, int methodToken, IReadOnlyList<ICorDebugType> typeAndMethodTypeArguments, MethodNameStyle style)
 	{
 		try
 		{
@@ -35,8 +48,12 @@ public partial class ManagedDebugger
 			var className = GetFormattedTypeName(reader, declaringTypeHandle, typeArgumentNames);
 			var methodName = reader.GetString(methodDefinition.Name);
 			if (methodArgumentNames.Count > 0) methodName += $"<{string.Join(", ", methodArgumentNames)}>";
-			var parameters = GetFormattedParameters(reader, methodDefinition, genericContext);
-			return $"{Path.GetFileName(module.Name)}!{className}.{methodName}({parameters})";
+			if (style is MethodNameStyle.Qualified) return $"{className}.{methodName}";
+			var signature = methodDefinition.DecodeSignature(FrameDisplaySignatureTypeProvider.Instance, genericContext);
+			var parameters = GetFormattedParameters(reader, methodDefinition, signature);
+			return style is MethodNameStyle.Signature
+				? $"{signature.ReturnType} {className}.{methodName}({parameters})"
+				: $"{Path.GetFileName(module.Name)}!{className}.{methodName}({parameters})";
 		}
 		catch
 		{
@@ -44,9 +61,9 @@ public partial class ManagedDebugger
 		}
 	}
 
-	private static string GetFormattedParameters(MetadataReader reader, MethodDefinition methodDefinition, FrameDisplayGenericContext genericContext)
+	private static string GetFormattedParameters(MetadataReader reader, MethodDefinition methodDefinition, MethodSignature<string> signature)
 	{
-		var parameterTypes = methodDefinition.DecodeSignature(FrameDisplaySignatureTypeProvider.Instance, genericContext).ParameterTypes;
+		var parameterTypes = signature.ParameterTypes;
 		var parameterNames = methodDefinition.GetParameters()
 			.Select(reader.GetParameter)
 			.Where(parameter => parameter.SequenceNumber > 0)

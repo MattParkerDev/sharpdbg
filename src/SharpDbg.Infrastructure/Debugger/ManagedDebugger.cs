@@ -180,6 +180,7 @@ public partial class ManagedDebugger
 				case StepCompleteCorDebugManagedCallbackEventArgs a: await HandleStepComplete(sender, a).ConfigureAwait(false); break;
 				case BreakCorDebugManagedCallbackEventArgs a: HandleBreak(sender, a); break;
 				case ExceptionCorDebugManagedCallbackEventArgs a: HandleException(sender, a); break;
+				case CustomNotificationCorDebugManagedCallbackEventArgs a: HandleCustomNotification(a); break;
 				case Exception2CorDebugManagedCallbackEventArgs a: HandleException2(sender, a); break;
 				case EvalCompleteCorDebugManagedCallbackEventArgs or EvalExceptionCorDebugManagedCallbackEventArgs: break; // don't continue on these, as they are being used for expression evaluation
 				default: if (CorProcess is not null) Continue(); break;
@@ -196,6 +197,12 @@ public partial class ManagedDebugger
 				Continue();
 			}
 		}
+	}
+
+	private static ICorDebugClass? FindCrossThreadDependencyNotificationClass(ICorDebugModule coreLib)
+	{
+		var metadata = coreLib.GetMetaDataInterface<IMetaDataImport>();
+		return metadata.FindMaybeNestedTypeDefByNameOrNull("System.Diagnostics.Debugger+CrossThreadDependencyNotification") is { } typeDef ? coreLib.GetClassFromToken(typeDef) : null;
 	}
 
 	private void HandleLogMessage(object? sender, LogMessageCorDebugManagedCallbackEventArgs logMessageEvent)
@@ -417,6 +424,11 @@ public partial class ManagedDebugger
 	private int? _evaluationThreadId;
 	private bool _threadStatesChangedForEvaluation;
 
+	// Debugger.NotifyOfCrossThreadDependency, e.g. from Task.Wait. Only enabled while evaluations run, as it costs the running app a callback each time
+	private ICorDebugClass? _crossThreadDependencyNotificationClass;
+	private bool _crossThreadDependencyNotificationEnabled;
+	private ICorDebugEval? _evalRejectedForCrossThreadDependency;
+
 	// Otherwise the evaluation's continue runs every thread, and a stepping thread could leave the frame it is stepping in
 	internal int? RunOnlyThreadForEvaluation(ICorDebugThread thread)
 	{
@@ -429,6 +441,7 @@ public partial class ManagedDebugger
 		thread.TrySetDebugState(CorDebugThreadState.THREAD_RUN);
 		_evaluationThreadId = thread.Id;
 		_threadStatesChangedForEvaluation = true;
+		SetCrossThreadDependencyNotification(true);
 		return previousThreadId;
 	}
 
@@ -453,6 +466,7 @@ public partial class ManagedDebugger
 		Guard.Against.Null(CorProcess);
 		_evaluationThreadId = null;
 		_threadStatesChangedForEvaluation = false;
+		SetCrossThreadDependencyNotification(false);
 		if (_singleThreadRunThreadId is { } threadId)
 		{
 			if (TryGetThread(threadId) is { } thread)
@@ -466,6 +480,22 @@ public partial class ManagedDebugger
 			_singleThreadRunThreadId = null;
 		}
 		CorProcess.TrySetAllThreadsDebugState(CorDebugThreadState.THREAD_RUN, null!);
+	}
+
+	private void SetCrossThreadDependencyNotification(bool enable)
+	{
+		if (_crossThreadDependencyNotificationEnabled == enable || _crossThreadDependencyNotificationClass is not { } notificationClass || CorProcess is not ICorDebugProcess3 process3) return;
+		var result = process3.TrySetEnableCustomNotification(notificationClass, enable);
+		if (result is not Cor.S_OK) _logger?.Invoke($"Unable to {(enable ? "enable" : "disable")} the cross-thread dependency notification: {result}");
+		else _crossThreadDependencyNotificationEnabled = enable;
+	}
+
+	// A rejected evaluation is aborted
+	internal bool WasRejectedForCrossThreadDependency(ICorDebugEval eval)
+	{
+		if (ReferenceEquals(_evalRejectedForCrossThreadDependency, eval) is false) return false;
+		_evalRejectedForCrossThreadDependency = null;
+		return true;
 	}
 
 	/// <summary>
@@ -750,6 +780,9 @@ public partial class ManagedDebugger
 		_singleThreadRunThreadId = null;
 		_evaluationThreadId = null;
 		_threadStatesChangedForEvaluation = false;
+		SetCrossThreadDependencyNotification(false);
+		_crossThreadDependencyNotificationClass = null;
+		_evalRejectedForCrossThreadDependency = null;
 		debugging.Process.TryDetach();
 		debugging.DebuggeeProcess?.Dispose();
 		_session = SessionState.Ended.Instance;
@@ -783,15 +816,17 @@ public sealed class EvalStatus
 	/// <summary>
 	/// Mark the debuggee as <see cref="RunState.Evaluating"/>, nested in any evaluation already running, until the returned scope is disposed
 	/// </summary>
-	internal EvaluationScope BeginEvaluation()
+	internal EvaluationScope BeginEvaluation(ICorDebugEval eval)
 	{
-		_debugger._run = new RunState.Evaluating(_debugger._run);
+		_debugger._run = new RunState.Evaluating(_debugger._run, eval);
 		return new EvaluationScope(_debugger);
 	}
 
 	internal RunOnlyThreadScope RunOnlyThread(ICorDebugThread thread) => new(_debugger, _debugger.RunOnlyThreadForEvaluation(thread));
 
 	internal void LetAllThreadsRunForAbort(ICorDebugEval eval) => _debugger.LetAllThreadsRunForEvaluationAbort(eval);
+
+	internal bool WasRejectedForCrossThreadDependency(ICorDebugEval eval) => _debugger.WasRejectedForCrossThreadDependency(eval);
 
 	internal readonly struct RunOnlyThreadScope(ManagedDebugger debugger, int? previousThreadId) : IDisposable
 	{

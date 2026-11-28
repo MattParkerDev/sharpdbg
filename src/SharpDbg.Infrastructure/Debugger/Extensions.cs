@@ -192,7 +192,7 @@ public static class Extensions
 
 		startEval();
 
-		using var _ = evalStatus.BeginEvaluation();
+		using var _ = evalStatus.BeginEvaluation(eval);
 		var thread = eval.Thread;
 		CorDebugManagedCallbackEventArgs evalEvent;
 		using (evalStatus.RunOnlyThread(thread))
@@ -200,6 +200,7 @@ public static class Extensions
 			thread.Process.Continue(false);
 			evalEvent = await WaitForEvalEventOrAbortAsync(eval, evalStatus, processEventsUntilEvalEventFunc());
 		}
+		if (evalStatus.WasRejectedForCrossThreadDependency(eval)) throw new ManagedDebugger.EvalException("Evaluation needs other threads to run");
 		if (evalEvent is EvalCompleteCorDebugManagedCallbackEventArgs completeEvent)
 		{
 			if (completeEvent.Eval != eval) throw new ManagedDebugger.EvalException("EvalComplete callback error - Eval does not match");

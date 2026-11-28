@@ -34,4 +34,7 @@ public class EvalHazardsClass
 		var hazards = new EvalHazardsClass();
 		;
 	}
+
+	// The continuation runs on the thread pool, which is suspended during the evaluation
+	public int WaitOnAnotherThread() => Task.Delay(10).ContinueWith(_ => 1).Result;
 }

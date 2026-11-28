@@ -1,3 +1,5 @@
+using ICorDebugSharp;
+
 namespace SharpDbg.Infrastructure.Debugger;
 
 /// <summary>
@@ -27,5 +29,5 @@ public closed record RunState
 	/// An evaluation is running code in the debuggee. Events it raises, e.g. a breakpoint hit inside a property getter, do not stop
 	/// </summary>
 	/// <param name="Interrupted">The state to return to when the evaluation ends. Another <see cref="Evaluating"/> when evaluations nest</param>
-	public sealed record Evaluating(RunState Interrupted) : RunState;
+	public sealed record Evaluating(RunState Interrupted, ICorDebugEval Eval) : RunState;
 }

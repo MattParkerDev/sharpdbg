@@ -147,6 +147,7 @@ public partial class ManagedDebugger
 		{
 			// we need to map value classes to primitive types to allow evaluation to invoke methods on them
 			MapRuntimePrimitiveTypesToCorDebugClass(corModule);
+			_crossThreadDependencyNotificationClass = FindCrossThreadDependencyNotificationClass(corModule);
 			// We can now initialize the expression interpreter, and assume that modules will be loaded before any stop event is allowed to be returned
 			var runtimeAssemblyPrimitiveTypeClasses = new RuntimeAssemblyPrimitiveTypeClasses(CorElementToValueClassMap, CorVoidClass, CorDecimalClass);
 			_expressionEvaluator = new CilExpressionEvaluator(runtimeAssemblyPrimitiveTypeClasses, this);
@@ -208,6 +209,17 @@ public partial class ManagedDebugger
 		}
 
 		OnModuleUnloaded?.Invoke(moduleInfo.ModulePath, moduleInfo.ModuleName, moduleInfo.ModulePath);
+		Continue();
+	}
+
+	// The evaluation waits on another thread, which is suspended, so it is rejected rather than left to time out
+	private void HandleCustomNotification(CustomNotificationCorDebugManagedCallbackEventArgs e)
+	{
+		if (_run is RunState.Evaluating { Eval: var eval } && eval.Thread.Id == e.Thread.Id)
+		{
+			_logger?.Invoke($"The evaluation on thread {e.Thread.Id} needs other threads to run: aborting it");
+			if (eval.TryAbort() is Cor.S_OK) _evalRejectedForCrossThreadDependency = eval;
+		}
 		Continue();
 	}
 

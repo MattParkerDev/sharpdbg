@@ -43,6 +43,22 @@ public class EvalHazardsTests(ITestOutputHelper testOutputHelper)
 	}
 
 	[Fact]
+	public async Task EvaluateRequest_EvaluationWaitsOnAnotherThread_IsRejectedWithoutTimingOut()
+	{
+		var (debugProtocolHost, adapter, p2) = await StartAtHazards(breakpointInGetter: false);
+		using var _ = adapter;
+		using var __ = new ProcessKiller(p2);
+		using var ___ = debugProtocolHost;
+		var (_, frameId) = await WaitForStopInTest(debugProtocolHost);
+
+		var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+		var result = await EvaluateWithTimeout(debugProtocolHost, frameId, "hazards.WaitOnAnotherThread()");
+		stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
+		result.Should().Contain("needs other threads to run");
+		(await EvaluateWithTimeout(debugProtocolHost, frameId, "1 + 1")).Should().Be("2");
+	}
+
+	[Fact]
 	public async Task EvaluateRequest_EvaluationExitsTheDebuggee_CompletesWithError()
 	{
 		var (debugProtocolHost, adapter, p2) = await StartAtHazards(breakpointInGetter: false);

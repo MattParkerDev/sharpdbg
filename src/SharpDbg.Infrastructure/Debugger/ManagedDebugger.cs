@@ -182,7 +182,7 @@ public partial class ManagedDebugger
 				case ExceptionCorDebugManagedCallbackEventArgs a: HandleException(sender, a); break;
 				case Exception2CorDebugManagedCallbackEventArgs a: HandleException2(sender, a); break;
 				case EvalCompleteCorDebugManagedCallbackEventArgs or EvalExceptionCorDebugManagedCallbackEventArgs: break; // don't continue on these, as they are being used for expression evaluation
-				default: CorProcess?.Continue(false); break;
+				default: if (CorProcess is not null) Continue(); break;
 			}
 		}
 		catch (Exception ex)
@@ -306,7 +306,23 @@ public partial class ManagedDebugger
 	private void Continue()
 	{
 		Guard.Against.Null(CorProcess);
+		if (TryReportHeldStepStop()) return;
 		CorProcess.Continue(false);
+	}
+
+	private record HeldStepStop(int ThreadId, (string FilePath, int Line, int Column)? Location, List<int>? HitBreakpointIds);
+
+	private HeldStepStop? _heldStepStop;
+
+	private bool HasQueuedCallbacks() => CorProcess is not null && CorProcess.TryHasQueuedCallbacks(null!, out var queued) is Cor.S_OK && queued;
+
+	// While callbacks are queued, continuing only delivers the next one and the debuggee stays stopped, so the held stop can wait until the queue is empty
+	private bool TryReportHeldStepStop()
+	{
+		if (_heldStepStop is not { } held || _run is RunState.Evaluating || HasQueuedCallbacks()) return false;
+		_heldStepStop = null;
+		ReportStop(held.ThreadId, "step", held.Location, held.HitBreakpointIds);
+		return true;
 	}
 
 	/// <summary>
@@ -315,6 +331,18 @@ public partial class ManagedDebugger
 	/// <param name="location">Where the thread stopped, when known</param>
 	private void ReportStop(int threadId, string reason, (string FilePath, int Line, int Column)? location = null, List<int>? hitBreakpointIds = null)
 	{
+		// Another thread may have hit a breakpoint in the same stop as the step finished, its callback queued behind the StepComplete.
+		// That breakpoint is reported instead of the step, as it would otherwise be reported on the next resume, before the stepping
+		// thread has moved. So the step's stop is held until the queued callbacks have been handled.
+		// Not during an evaluation, as holding continues, which would interfere with the evaluation's own events
+		if (reason is "step" && _run is not RunState.Evaluating && HasQueuedCallbacks())
+		{
+			_logger?.Invoke($"Holding the step stop on thread {threadId} until the callbacks queued behind it have been handled");
+			_heldStepStop = new HeldStepStop(threadId, location, hitBreakpointIds);
+			ContinueWithVariableClear();
+			return;
+		}
+		_heldStepStop = null;
 		_run = new RunState.Stopped(threadId, reason);
 		if (location is var (filePath, line, column)) OnStopped2?.Invoke(threadId, filePath, line, column, reason, hitBreakpointIds);
 		else OnStopped?.Invoke(threadId, reason);

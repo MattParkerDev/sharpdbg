@@ -199,6 +199,7 @@ public partial class ManagedDebugger
 	private void ContinueWithVariableClear()
 	{
 		Guard.Against.Null(CorProcess);
+		if (TryReportHeldStepStop()) return;
 		_variableManager.ClearAndDisposeHandleValues();
 		_frameReferenceManager.Clear();
 

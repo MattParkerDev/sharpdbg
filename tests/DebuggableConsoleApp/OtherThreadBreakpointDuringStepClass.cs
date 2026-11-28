@@ -11,8 +11,11 @@ public static class OtherThreadBreakpointDuringStepClass
 	{
 		_stopWorker = false;
 		_workerHits = 0;
-		var worker = new Thread(RunWorker) { IsBackground = true, Name = "OtherThreadBreakpointDuringStepWorker" };
+		// The test thread only goes on once the worker is running RunWorker, so the worker is always there when the test stops
+		using var workerStarted = new Barrier(2);
+		var worker = new Thread(() => RunWorker(workerStarted)) { IsBackground = true, Name = "OtherThreadBreakpointDuringStepWorker" };
 		worker.Start();
+		workerStarted.SignalAndWait();
 		var steps = 0;
 		for (var i = 0; i < 1000; i++)
 		{
@@ -23,8 +26,9 @@ public static class OtherThreadBreakpointDuringStepClass
 		worker.Join();
 	}
 
-	private static void RunWorker()
+	private static void RunWorker(Barrier started)
 	{
+		started.SignalAndWait();
 		while (_stopWorker is false)
 		{
 			// The test reads the local: evaluating the static field takes func-evals, which let the stepping thread run

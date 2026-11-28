@@ -260,7 +260,7 @@ public partial class ManagedDebugger
 	/// <summary>
 	/// Set breakpoints for a source file with optional conditions
 	/// </summary>
-	public List<BreakpointInfo> SetBreakpoints(string filePath, SharpDbgBreakpointRequest[] breakpoints)
+	public List<SourceBreakpoint> SetBreakpoints(string filePath, SharpDbgBreakpointRequest[] breakpoints)
 	{
 		//System.Diagnostics.Debugger.Launch();
 		_logger?.Invoke($"SetBreakpoints: {filePath}, breakpoints: {string.Join(",", breakpoints.Select(b => $"L{b.Line} {(b.Column is not null ? $"C{b.Column}" : null)} {(b.Condition is not null ? $"[{b.Condition}]" : null)}"))}");
@@ -274,7 +274,7 @@ public partial class ManagedDebugger
 		}
 
 		// Create new breakpoints
-		var result = new List<BreakpointInfo>();
+		var result = new List<SourceBreakpoint>();
 		foreach (var request in breakpoints)
 		{
 			var bp = _breakpointManager.CreateBreakpoint(filePath, request.Line, request.Column, request.Condition, request.HitCondition, request.LogMessage);
@@ -299,7 +299,7 @@ public partial class ManagedDebugger
 	private static bool ConditionContainsLambda(string? condition) =>
 		condition is not null && SyntaxFactory.ParseExpression(condition).DescendantNodesAndSelf().Any(static node => node is AnonymousFunctionExpressionSyntax);
 
-	public List<BreakpointInfo> SetFunctionBreakpoints(SharpDbgFunctionBreakpointRequest[] breakpoints)
+	public List<FunctionBreakpoint> SetFunctionBreakpoints(SharpDbgFunctionBreakpointRequest[] breakpoints)
 	{
 		foreach (var bp in _breakpointManager.GetFunctionBreakpoints())
 		{
@@ -311,7 +311,7 @@ public partial class ManagedDebugger
 		}
 		_breakpointManager.ClearFunctionBreakpoints();
 
-		var result = new List<BreakpointInfo>();
+		var result = new List<FunctionBreakpoint>();
 		foreach (var request in breakpoints)
 		{
 			var bp = _breakpointManager.CreateFunctionBreakpoint(request.Name, request.Condition, request.HitCondition);

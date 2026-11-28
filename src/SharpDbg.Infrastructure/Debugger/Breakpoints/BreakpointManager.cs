@@ -15,58 +15,54 @@ public class BreakpointManager
 	/// <summary>
 	/// Create a new breakpoint
 	/// </summary>
-	public BreakpointInfo CreateBreakpoint(string filePath, int line, int? column = null, string? condition = null, string? hitCondition = null, string? logMessage = null)
+	public SourceBreakpoint CreateBreakpoint(string filePath, int line, int? column = null, string? condition = null, string? hitCondition = null, string? logMessage = null)
 	{
 		lock (_lock)
 		{
-			var id = _nextBreakpointId++;
-			if (string.IsNullOrWhiteSpace(condition)) condition = null;
-			if (string.IsNullOrWhiteSpace(hitCondition)) hitCondition = null;
-			var bp = new BreakpointInfo
+			var bp = new SourceBreakpoint
 			{
-				Id = id,
+				Id = _nextBreakpointId++,
 				FilePath = filePath,
 				RequestedLine = line,
 				RequestedColumn = column,
-				Condition = condition,
-				HitCondition = hitCondition,
-				LogMessage = string.IsNullOrEmpty(logMessage) ? null : logMessage,
-				HitCount = 0
+				Condition = string.IsNullOrWhiteSpace(condition) ? null : condition,
+				HitCondition = HitCondition.Parse(hitCondition),
+				Action = string.IsNullOrEmpty(logMessage) ? BreakpointAction.Stop.Instance : new BreakpointAction.Log(logMessage)
 			};
 
-			_breakpoints[id] = bp;
+			_breakpoints[bp.Id] = bp;
 
 			if (!_breakpointsByFile.ContainsKey(filePath))
 			{
 				_breakpointsByFile[filePath] = [];
 			}
-			_breakpointsByFile[filePath].Add(id);
+			_breakpointsByFile[filePath].Add(bp.Id);
 
 			return bp;
 		}
 	}
 
-	public BreakpointInfo CreateFunctionBreakpoint(string functionName, string? condition = null, string? hitCondition = null)
+	public FunctionBreakpoint CreateFunctionBreakpoint(string functionName, string? condition = null, string? hitCondition = null)
 	{
 		lock (_lock)
 		{
-			var bp = new BreakpointInfo
+			var bp = new FunctionBreakpoint
 			{
 				Id = _nextBreakpointId++,
 				FunctionName = functionName,
 				Condition = string.IsNullOrWhiteSpace(condition) ? null : condition,
-				HitCondition = string.IsNullOrWhiteSpace(hitCondition) ? null : hitCondition
+				HitCondition = HitCondition.Parse(hitCondition)
 			};
 			_breakpoints[bp.Id] = bp;
 			return bp;
 		}
 	}
 
-	public List<BreakpointInfo> GetFunctionBreakpoints()
+	public List<FunctionBreakpoint> GetFunctionBreakpoints()
 	{
 		lock (_lock)
 		{
-			return _breakpoints.Values.Where(bp => bp.IsFunctionBreakpoint).ToList();
+			return _breakpoints.Values.OfType<FunctionBreakpoint>().ToList();
 		}
 	}
 
@@ -74,7 +70,7 @@ public class BreakpointManager
 	{
 		lock (_lock)
 		{
-			foreach (var id in _breakpoints.Values.Where(bp => bp.IsFunctionBreakpoint).Select(bp => bp.Id).ToList())
+			foreach (var id in _breakpoints.Values.OfType<FunctionBreakpoint>().Select(bp => bp.Id).ToList())
 			{
 				_breakpoints.Remove(id);
 			}
@@ -95,13 +91,13 @@ public class BreakpointManager
 	/// <summary>
 	/// Get all breakpoints for a file
 	/// </summary>
-	public List<BreakpointInfo> GetBreakpointsForFile(string filePath)
+	public List<SourceBreakpoint> GetBreakpointsForFile(string filePath)
 	{
 		lock (_lock)
 		{
 			if (_breakpointsByFile.TryGetValue(filePath, out var ids))
 			{
-				return ids.Select(id => _breakpoints[id]).ToList();
+				return ids.Select(id => (SourceBreakpoint)_breakpoints[id]).ToList();
 			}
 			return [];
 		}
@@ -168,11 +164,11 @@ public class BreakpointManager
 	/// <summary>
 	/// Get the source breakpoints still waiting to be bound. Rejected breakpoints are never bound, so are not included
 	/// </summary>
-	public List<BreakpointInfo> GetUnboundSourceBreakpoints()
+	public List<SourceBreakpoint> GetUnboundSourceBreakpoints()
 	{
 		lock (_lock)
 		{
-			return _breakpoints.Values.Where(bp => bp is { IsFunctionBreakpoint: false, Binding: BreakpointBinding.Unbound }).ToList();
+			return _breakpoints.Values.OfType<SourceBreakpoint>().Where(bp => bp.Binding is BreakpointBinding.Unbound).ToList();
 		}
 	}
 
@@ -196,10 +192,10 @@ public class BreakpointManager
 		{
 			if (!_breakpoints.TryGetValue(id, out var bp)) return false;
 			_breakpoints.Remove(id);
-			if (_breakpointsByFile.TryGetValue(bp.FilePath, out var ids))
+			if (bp is SourceBreakpoint source && _breakpointsByFile.TryGetValue(source.FilePath, out var ids))
 			{
 				ids.Remove(id);
-				if (ids.Count == 0) _breakpointsByFile.Remove(bp.FilePath);
+				if (ids.Count == 0) _breakpointsByFile.Remove(source.FilePath);
 			}
 			return true;
 		}

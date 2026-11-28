@@ -32,33 +32,15 @@ public partial class ManagedDebugger
 	{
 		var message = $"The condition for a breakpoint failed to execute. The condition was '{breakpoint.Condition}'. The error returned was '{error}'.";
 		_logger?.Invoke(message);
-		var location = breakpoint.IsFunctionBreakpoint ? breakpoint.FunctionName : $"{breakpoint.FilePath}:{breakpoint.Line}";
+		var location = breakpoint switch
+		{
+			SourceBreakpoint source => $"{source.FilePath}:{source.Line}",
+			FunctionBreakpoint function => function.FunctionName
+		};
 		OnImportantOutput?.Invoke($"Breakpoint error: {message} - {location}\n");
 
 		// The message only belongs to this hit, so is not kept on the breakpoint
 		OnBreakpointChanged?.Invoke(breakpoint, message);
-	}
-
-	private static bool EvaluateHitCondition(int hitCount, string hitCondition)
-	{
-		// Support common hit count formats:
-		// "10" or "==10" - break when hit count equals 10
-		// ">=10" - break when hit count is >= 10
-		// ">10" - break when hit count is > 10
-		// "%10" - break every 10th hit (modulo)
-
-		hitCondition = hitCondition.Trim();
-		var hitConditionSpan = hitCondition.AsSpan();
-		return hitConditionSpan switch
-		{
-			['>', '=', ..] => int.TryParse(hitConditionSpan[2..], out var threshold) && hitCount >= threshold,
-			['>', ..] => int.TryParse(hitConditionSpan[1..], out var threshold) && hitCount > threshold,
-			['<', '=', ..] => int.TryParse(hitConditionSpan[2..], out var threshold) && hitCount <= threshold,
-			['<', ..] => int.TryParse(hitConditionSpan[1..], out var threshold) && hitCount < threshold,
-			['%', ..] => int.TryParse(hitConditionSpan[1..], out var modulo) && modulo > 0 && hitCount % modulo == 0,
-			['=', '=', ..] => int.TryParse(hitConditionSpan[2..], out var target) && hitCount == target,
-			_ => int.TryParse(hitConditionSpan, out var target) && hitCount == target // Plain number means break when hit count = number
-		};
 	}
 
 	private static bool? TryGetBoolean(ICorDebugValue? value)

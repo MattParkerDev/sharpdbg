@@ -13,26 +13,25 @@ public partial class ManagedDebugger
 
 	private string? _debuggeeProcessPath;
 
-	private async Task LogLogpointMessage(ICorDebugThread corThread, BreakpointInfo breakpoint)
+	private async Task LogLogpointMessage(ICorDebugThread corThread, BreakpointInfo breakpoint, string logMessage)
 	{
 		string message;
 		try
 		{
-			message = await FormatLogpointMessage(corThread, breakpoint);
+			message = await FormatLogpointMessage(corThread, breakpoint, logMessage);
 		}
 		catch (Exception ex)
 		{
-			_logger?.Invoke($"Failed to format logpoint message '{breakpoint.LogMessage}': {ex}");
-			message = breakpoint.LogMessage!;
+			_logger?.Invoke($"Failed to format logpoint message '{logMessage}': {ex}");
+			message = logMessage;
 		}
 		OnLogpointOutput?.Invoke(message + "\n");
 	}
 
 	/// <summary>Formats a logpoint's message: '{expression}' is replaced by the expression's value as the watch window shows it,
 	/// or '&lt;Failed to evaluate 'expression': 'error'&gt;', and the $ tokens outside expressions by their values</summary>
-	private async Task<string> FormatLogpointMessage(ICorDebugThread corThread, BreakpointInfo breakpoint)
+	private async Task<string> FormatLogpointMessage(ICorDebugThread corThread, BreakpointInfo breakpoint, string logMessage)
 	{
-		var logMessage = breakpoint.LogMessage!;
 		var threadId = new ThreadId(corThread.Id);
 		var topFrame = new FrameStackDepth(0);
 		var builder = new StringBuilder();
@@ -103,7 +102,11 @@ public partial class ManagedDebugger
 				"$TNAME" => corThread.GetThreadNameOrNull() ?? "<No Thread Name>",
 				"$PID" => CorProcess!.Id.ToString(),
 				"$PNAME" => _debuggeeProcessPath ??= System.Diagnostics.Process.GetProcessById(CorProcess!.Id).MainModule?.FileName ?? "<Unknown>",
-				"$FILEPOS" => $"{breakpoint.FilePath}:{breakpoint.Line}",
+				"$FILEPOS" => breakpoint switch
+				{
+					SourceBreakpoint source => $"{source.FilePath}:{source.Line}",
+					FunctionBreakpoint function => function.FunctionName
+				},
 				"$HITCOUNT" => breakpoint.HitCount.ToString(),
 				_ => token
 			};

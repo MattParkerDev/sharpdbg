@@ -186,9 +186,9 @@ public partial class ManagedDebugger
 
 		foreach (var breakpoint in _breakpointManager.GetAllBreakpoints())
 		{
-			switch (breakpoint.Binding)
+			switch (breakpoint)
 			{
-				case BreakpointBinding.FunctionBound bound:
+				case FunctionBreakpoint { Binding: BreakpointBinding.FunctionBound bound }:
 					var remaining = bound.Bindings.RemoveAll(binding => binding.ModuleBaseAddress == baseAddress);
 					if (remaining.Length == bound.Bindings.Length) break;
 					if (remaining.Length > 0)
@@ -200,9 +200,9 @@ public partial class ManagedDebugger
 					OnBreakpointChanged?.Invoke(breakpoint);
 					break;
 
-				case BreakpointBinding.SourceBound bound when bound.ModuleBaseAddress == baseAddress:
-					breakpoint.Binding = new BreakpointBinding.Unbound(NoSymbolsForDocumentMessage);
-					TryBindBreakpoint(breakpoint);
+				case SourceBreakpoint { Binding: BreakpointBinding.SourceBound bound } source when bound.ModuleBaseAddress == baseAddress:
+					source.Binding = new BreakpointBinding.Unbound(NoSymbolsForDocumentMessage);
+					TryBindBreakpoint(source);
 					OnBreakpointChanged?.Invoke(breakpoint);
 					break;
 			}
@@ -295,15 +295,17 @@ public partial class ManagedDebugger
 	{
 		var hitBreakpointIds = hitBreakpoints.Select(bp => bp.Id).ToList();
 		var firstHitBreakpoint = hitBreakpoints[0];
-		if (firstHitBreakpoint.IsFunctionBreakpoint)
+		switch (firstHitBreakpoint)
 		{
-			// There exists a 'function breakpoint' type, but netcoredbg et al do not use it, so lets just use 'breakpoint'
-			ReportStopAtActiveFrame(corThread, "breakpoint", hitBreakpointIds);
-			return;
+			case FunctionBreakpoint:
+				// There exists a 'function breakpoint' type, but netcoredbg et al do not use it, so lets just use 'breakpoint'
+				ReportStopAtActiveFrame(corThread, "breakpoint", hitBreakpointIds);
+				return;
+			case SourceBreakpoint source:
+				if (source.Binding is not BreakpointBinding.SourceBound { Resolved: var resolvedBreakpoint }) throw new UnreachableException("A source breakpoint was hit while not bound - this should never happen, as only bound breakpoints are found by their runtime breakpoint");
+				ReportStop(corThread.Id, "breakpoint", (source.FilePath, resolvedBreakpoint.StartLine, resolvedBreakpoint.StartColumn), hitBreakpointIds);
+				return;
 		}
-
-		if (firstHitBreakpoint.Binding is not BreakpointBinding.SourceBound { Resolved: var resolvedBreakpoint }) throw new UnreachableException("A source breakpoint was hit while not bound - this should never happen, as only bound breakpoints are found by their runtime breakpoint");
-		ReportStop(corThread.Id, "breakpoint", (firstHitBreakpoint.FilePath, resolvedBreakpoint.StartLine, resolvedBreakpoint.StartColumn), hitBreakpointIds);
 	}
 
 	private readonly List<(ICorDebugThread CorThread, ICorDebugFunctionBreakpoint CorBreakpoint)> _deferredBreakpointHits = [];
@@ -361,20 +363,22 @@ public partial class ManagedDebugger
 
 		breakpoint.HitCount++;
 
-		if (conditionFailed is false && breakpoint.HitCondition is not null && EvaluateHitCondition(breakpoint.HitCount, breakpoint.HitCondition) is false)
+		if (conditionFailed is false && breakpoint.HitCondition is { } hitCondition && hitCondition.Matches(breakpoint.HitCount) is false)
 		{
-			_logger?.Invoke($"Hit count condition not met: count={breakpoint.HitCount}, condition={breakpoint.HitCondition}");
+			_logger?.Invoke($"Hit count condition not met: count={breakpoint.HitCount}, condition={hitCondition}");
 			return false;
 		}
 
-		// A logpoint logs instead of stopping
-		if (breakpoint.LogMessage is not null)
+		switch (breakpoint.Action)
 		{
-			await LogLogpointMessage(corThread, breakpoint);
-			return false;
+			case BreakpointAction.Stop:
+				return true;
+			case BreakpointAction.Log log:
+				await LogLogpointMessage(corThread, breakpoint, log.Message);
+				return false;
+			default:
+				throw new UnreachableException();
 		}
-
-		return true;
 	}
 
 	private void TryBindEntryBreakpoint(ModuleInfo moduleInfo)

@@ -542,7 +542,7 @@ public partial class ManagedDebugger
 	/// <summary>
 	/// Try to bind a breakpoint to the actual code using symbol information
 	/// </summary>
-	private bool TryBindBreakpoint(BreakpointInfo bp)
+	private bool TryBindBreakpoint(SourceBreakpoint bp)
 	{
 		try
 		{
@@ -621,11 +621,11 @@ public partial class ManagedDebugger
 	}
 
 	/// <summary>
-	/// Binds all matching functions in a module and returns true only when the BreakpointInfo becomes verified.
+	/// Binds all matching functions in a module and returns true only when the breakpoint becomes verified.
 	/// </summary>
-	private bool TryBindFunctionBreakpoint(BreakpointInfo bp, ModuleInfo module)
+	private bool TryBindFunctionBreakpoint(FunctionBreakpoint bp, ModuleInfo module)
 	{
-		if (module.MetadataReader.HasSymbols is false || bp.FunctionName is null) return false;
+		if (module.MetadataReader.HasSymbols is false) return false;
 		if (bp.Binding is BreakpointBinding.Rejected) return false;
 		var wasVerified = bp.Verified;
 		try
@@ -638,9 +638,9 @@ public partial class ManagedDebugger
 				{
 					continue;
 				}
-				var function = module.Module.GetFunctionFromToken(resolved.MethodToken);
+				var corFunction = module.Module.GetFunctionFromToken(resolved.MethodToken);
 				var corBreakpoint = TryGetEntryBreakpoint(module.BaseAddress, resolved.MethodToken, resolved.Source.ILOffset)
-					?? function.ILCode.CreateBreakpoint(resolved.Source.ILOffset);
+					?? corFunction.ILCode.CreateBreakpoint(resolved.Source.ILOffset);
 				if (corBreakpoint != EntryCorBreakpoint) corBreakpoint.Activate(true);
 				bp.Binding = new BreakpointBinding.FunctionBound(bindings.Add(new FunctionBreakpointBinding(corBreakpoint, module.BaseAddress, resolved.MethodToken, resolved.Source)));
 			}

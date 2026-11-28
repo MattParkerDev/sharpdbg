@@ -3,6 +3,8 @@ using System.Text.Json.Nodes;
 using Ardalis.GuardClauses;
 using SharpDbg.Application.Protocol;
 using SharpDbg.Infrastructure.Debugger;
+using FunctionBreakpoint = SharpDbg.Infrastructure.Debugger.Breakpoints.FunctionBreakpoint;
+using SourceBreakpoint = SharpDbg.Infrastructure.Debugger.Breakpoints.SourceBreakpoint;
 using SharpDbg.Infrastructure.Debugger.Models;
 using SharpDbg.Infrastructure.Debugger.Models.Response;
 using SharpDbg.DapProtocol;
@@ -183,21 +185,30 @@ public class DebugAdapter : IDapRequestHandler
 			Connection.SendEvent(new BreakpointEvent
 			{
 				Reason = BreakpointEvent.ReasonValue.Changed,
-				Breakpoint = new DapBreakpoint
+				Breakpoint = breakpoint switch
 				{
-					Id = breakpoint.Id,
-					Verified = breakpoint.Verified,
-					Line = breakpoint.IsFunctionBreakpoint ? null : ConvertDebuggerLineToClient(breakpoint.Line),
-					Column = breakpoint is { IsFunctionBreakpoint: false, Verified: true, Column: not null } ? ConvertDebuggerColumnToClient(breakpoint.Column.Value) : null,
-					EndLine = breakpoint is { IsFunctionBreakpoint: false, EndLine: { } endLine } ? ConvertDebuggerLineToClient(endLine) : null,
-					EndColumn = breakpoint is { IsFunctionBreakpoint: false, EndColumn: { } endColumn } ? ConvertDebuggerColumnToClient(endColumn) : null,
-					Offset = breakpoint is { IsFunctionBreakpoint: false, Verified: true } ? 0 : null,
-					Message = hitMessage ?? breakpoint.Message,
-					Source = breakpoint is not { IsFunctionBreakpoint: false, Verified: true } ? null : new Source
+					FunctionBreakpoint => new DapBreakpoint
 					{
-						Path = breakpoint.FilePath,
-						Name = Path.GetFileName(breakpoint.FilePath),
-						SourceReference = 0
+						Id = breakpoint.Id,
+						Verified = breakpoint.Verified,
+						Message = hitMessage ?? breakpoint.Message
+					},
+					SourceBreakpoint source => new DapBreakpoint
+					{
+						Id = source.Id,
+						Verified = source.Verified,
+						Line = ConvertDebuggerLineToClient(source.Line),
+						Column = source is { Verified: true, Column: { } column } ? ConvertDebuggerColumnToClient(column) : null,
+						EndLine = source.EndLine is { } endLine ? ConvertDebuggerLineToClient(endLine) : null,
+						EndColumn = source.EndColumn is { } endColumn ? ConvertDebuggerColumnToClient(endColumn) : null,
+						Offset = source.Verified ? 0 : null,
+						Message = hitMessage ?? source.Message,
+						Source = source.Verified is false ? null : new Source
+						{
+							Path = source.FilePath,
+							Name = Path.GetFileName(source.FilePath),
+							SourceReference = 0
+						}
 					}
 				}
 			});
@@ -496,7 +507,7 @@ public class DebugAdapter : IDapRequestHandler
 					Id = bp.Id,
 					Verified = bp.Verified,
 					Line = ConvertDebuggerLineToClient(bp.Line),
-					Column = bp is { Verified: true, Column: not null } ? ConvertDebuggerColumnToClient(bp.Column.Value) : null,
+					Column = bp is { Verified: true, Column: { } column } ? ConvertDebuggerColumnToClient(column) : null,
 					EndLine = bp.EndLine is { } endLine ? ConvertDebuggerLineToClient(endLine) : null,
 					EndColumn = bp.EndColumn is { } endColumn ? ConvertDebuggerColumnToClient(endColumn) : null,
 					Message = bp.Message,

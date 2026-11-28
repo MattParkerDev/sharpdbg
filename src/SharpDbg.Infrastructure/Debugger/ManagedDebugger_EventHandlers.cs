@@ -222,11 +222,14 @@ public partial class ManagedDebugger
 			return;
 		}
 
-		// A step that has already finished has a StepComplete queued, which arrives on the next Continue: the breakpoint is at the
-		// step's destination, and the step reports the stop. A breakpoint hit before the step finishes ends the step only if it stops,
-		// so a breakpoint whose condition is false leaves the step running, e.g. stepping over a method with a breakpoint inside it
+		// A step that has already finished has a StepComplete queued, which arrives on the next Continue. The breakpoint was hit in
+		// that same stop, and is handled once the StepComplete arrives: checking its condition now would evaluate, and the
+		// evaluation's Continue would deliver the StepComplete in the middle of it.
+		// A breakpoint hit before the step finishes ends the step only if it stops, so a breakpoint whose condition is false leaves the
+		// step running, e.g. stepping over a method with a breakpoint inside it
 		if (_step.CorStepper is { IsActive: false })
 		{
+			DeferBreakpointHitUntilStepComplete(breakpoint, breakpointCorDebugManagedCallbackEventArgs.Thread);
 			ContinueWithVariableClear();
 			return;
 		}
@@ -263,33 +266,7 @@ public partial class ManagedDebugger
 		var hitBreakpoints = new List<BreakpointInfo>();
 		foreach (var managedBreakpoint in managedBreakpoints)
 		{
-			// The condition is checked first - only hits where the condition holds count towards the hit condition.
-			// A condition that cannot be evaluated is reported, counts as a hit, and always stops, whatever the hit condition.
-			var conditionFailed = false;
-			if (managedBreakpoint.Condition is not null)
-			{
-				var (isTrue, error) = await EvaluateBreakpointCondition(corThread, managedBreakpoint.Condition);
-				if (error is not null)
-				{
-					ReportBreakpointConditionError(managedBreakpoint, error);
-					conditionFailed = true;
-				}
-				else if (isTrue is false)
-				{
-					_logger?.Invoke($"Conditional breakpoint condition not met: {managedBreakpoint.Condition}");
-					continue;
-				}
-			}
-
-			managedBreakpoint.HitCount++;
-
-			if (conditionFailed is false && managedBreakpoint.HitCondition is not null && EvaluateHitCondition(managedBreakpoint.HitCount, managedBreakpoint.HitCondition) is false)
-			{
-				_logger?.Invoke($"Hit count condition not met: count={managedBreakpoint.HitCount}, condition={managedBreakpoint.HitCondition}");
-				continue;
-			}
-
-			hitBreakpoints.Add(managedBreakpoint);
+			if (await ProcessBreakpointHit(corThread, managedBreakpoint)) hitBreakpoints.Add(managedBreakpoint);
 		}
 
 		if (hitBreakpoints.Count is 0)
@@ -299,6 +276,11 @@ public partial class ManagedDebugger
 		}
 
 		EndStep();
+		ReportBreakpointStop(corThread, hitBreakpoints);
+	}
+
+	private void ReportBreakpointStop(ICorDebugThread corThread, List<BreakpointInfo> hitBreakpoints)
+	{
 		var hitBreakpointIds = hitBreakpoints.Select(bp => bp.Id).ToList();
 		var firstHitBreakpoint = hitBreakpoints[0];
 		if (firstHitBreakpoint.IsFunctionBreakpoint)
@@ -310,6 +292,69 @@ public partial class ManagedDebugger
 
 		if (firstHitBreakpoint.Binding is not BreakpointBinding.SourceBound { Resolved: var resolvedBreakpoint }) throw new UnreachableException("A source breakpoint was hit while not bound - this should never happen, as only bound breakpoints are found by their runtime breakpoint");
 		ReportStop(corThread.Id, "breakpoint", (firstHitBreakpoint.FilePath, resolvedBreakpoint.StartLine, resolvedBreakpoint.StartColumn), hitBreakpointIds);
+	}
+
+	private readonly List<(ICorDebugThread CorThread, ICorDebugFunctionBreakpoint CorBreakpoint)> _deferredBreakpointHits = [];
+
+	private void DeferBreakpointHitUntilStepComplete(ICorDebugBreakpoint breakpoint, ICorDebugThread corThread)
+	{
+		if (breakpoint is ICorDebugFunctionBreakpoint functionBreakpoint) _deferredBreakpointHits.Add((corThread, functionBreakpoint));
+	}
+
+	/// <returns>Whether a breakpoint's stop was reported, ending the step</returns>
+	private async Task<bool> TryReportDeferredBreakpointHits(ICorDebugThread steppingThread)
+	{
+		if (_deferredBreakpointHits.Count is 0) return false;
+		var deferredHits = _deferredBreakpointHits.ToArray();
+		_deferredBreakpointHits.Clear();
+		(ICorDebugThread CorThread, List<BreakpointInfo> HitBreakpoints)? stop = null;
+		foreach (var (corThread, corBreakpoint) in deferredHits)
+		{
+			var hitBreakpoints = new List<BreakpointInfo>();
+			foreach (var managedBreakpoint in _breakpointManager.FindAllByCorBreakpoint(corBreakpoint))
+			{
+				if (await ProcessBreakpointHit(corThread, managedBreakpoint)) hitBreakpoints.Add(managedBreakpoint);
+			}
+			// The step reports a stop at its own destination. Reporting a stop on another thread as well would show two stops for one
+			// pause, so that stop is reported instead of the step's
+			if (hitBreakpoints.Count is not 0 && corThread.Id != steppingThread.Id) stop ??= (corThread, hitBreakpoints);
+		}
+		if (stop is not var (stopThread, stopBreakpoints)) return false;
+		EndStep();
+		ReportBreakpointStop(stopThread, stopBreakpoints);
+		return true;
+	}
+
+	/// <returns>Whether the breakpoint stops</returns>
+	private async Task<bool> ProcessBreakpointHit(ICorDebugThread corThread, BreakpointInfo breakpoint)
+	{
+		// The condition is checked first - only hits where the condition holds count towards the hit condition.
+		// A condition that cannot be evaluated is reported, counts as a hit, and always stops, whatever the hit condition.
+		var conditionFailed = false;
+		if (breakpoint.Condition is not null)
+		{
+			var (isTrue, error) = await EvaluateBreakpointCondition(corThread, breakpoint.Condition);
+			if (error is not null)
+			{
+				ReportBreakpointConditionError(breakpoint, error);
+				conditionFailed = true;
+			}
+			else if (isTrue is false)
+			{
+				_logger?.Invoke($"Conditional breakpoint condition not met: {breakpoint.Condition}");
+				return false;
+			}
+		}
+
+		breakpoint.HitCount++;
+
+		if (conditionFailed is false && breakpoint.HitCondition is not null && EvaluateHitCondition(breakpoint.HitCount, breakpoint.HitCondition) is false)
+		{
+			_logger?.Invoke($"Hit count condition not met: count={breakpoint.HitCount}, condition={breakpoint.HitCondition}");
+			return false;
+		}
+
+		return true;
 	}
 
 	private void TryBindEntryBreakpoint(ModuleInfo moduleInfo)
@@ -333,6 +378,7 @@ public partial class ManagedDebugger
 	private async Task HandleStepComplete(object? sender, StepCompleteCorDebugManagedCallbackEventArgs stepCompleteEventArgs)
 	{
 		var corThread = stepCompleteEventArgs.Thread;
+		if (await TryReportDeferredBreakpointHits(corThread)) return;
 		var step = _step;
 		if (step.CorStepper is null) throw new InvalidOperationException($"No stepper found for step complete, in step state {step.GetType().Name}");
 		if (step is StepState.RuntimeAsyncAwait runtimeAsync)

@@ -368,4 +368,42 @@ public class ConditionalBreakpointTests(ITestOutputHelper testOutputHelper)
 		stopInfo.filePath.Should().EndWith("StepOverConditionalBreakpointClass.cs");
 		stopInfo.line.Should().Be(9);
 	}
+
+	[Fact]
+	public async Task StepOver_OntoBreakpointWithHitCondition_CountsTheHit()
+	{
+		var startSuspended = true;
+		var (debugProtocolHost, adapter, p2) = TestHelper.GetRunningDebugProtocolHost(testOutputHelper, startSuspended);
+		using var _ = adapter;
+		using var __ = new ProcessKiller(p2);
+		using var ___ = debugProtocolHost;
+
+		await debugProtocolHost
+			.WithInitializeRequest()
+			.WithAttachRequest(p2.Id)
+			.WaitForInitializedEvent();
+
+		// Line 11 stops in MyMethod's third call, which comes before line 21's second hit only if the step's hit on line 21 was not counted
+		debugProtocolHost
+			.WithBreakpointsRequest(Path.JoinFromGitRoot("tests", "DebuggableConsoleApp", "MyClass.cs"),
+				[
+					new SharpDbgBreakpointRequest(11, HitCondition: "==3"),
+					new SharpDbgBreakpointRequest(20, HitCondition: "==1"),
+					new SharpDbgBreakpointRequest(21, HitCondition: "==2")
+				], out var response)
+			.WithConfigurationDoneRequest()
+			.WithOptionalResumeRuntime(p2.Id, startSuspended);
+
+		var stoppedEvent = await debugProtocolHost.WaitForStoppedEvent();
+		stoppedEvent.ReadStopInfo().line.Should().Be(20);
+
+		var stepStop = await debugProtocolHost.WithStepOverRequest(stoppedEvent.ThreadId!.Value).WaitForStoppedEvent();
+		stepStop.Reason.Should().Be(StoppedEvent.ReasonValue.Step);
+		stepStop.ReadStopInfo().line.Should().Be(21);
+
+		debugProtocolHost.WithContinueRequest();
+		var breakpointStop = await debugProtocolHost.WaitForStoppedEvent();
+		breakpointStop.ReadStopInfo().line.Should().Be(21);
+		breakpointStop.HitBreakpointIds.Should().Equal(response.Breakpoints[2].Id!.Value);
+	}
 }

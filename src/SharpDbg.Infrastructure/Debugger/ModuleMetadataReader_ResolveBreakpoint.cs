@@ -17,7 +17,7 @@ public partial class ModuleMetadataReader
 	}
 
 	/// The document a breakpoint path names, see <see cref="SourceDocumentMatch"/>. Null when no document has the file's name,
-	/// or a relative path's folders do not all match
+	/// a relative path's folders do not all match, or an absolute path names a different file that exists on disk
 	public SourceDocumentMatch? FindDocument(string sourceFilePath)
 	{
 		var reader = _pdbMetadataReader;
@@ -36,6 +36,10 @@ public partial class ModuleMetadataReader
 			var isExact = isRelative is false && matchingComponents == requestedComponents.Count && matchingComponents == documentComponents.Count;
 			// A relative path names its folders, all of which must match: '../wrong_folder/Program.cs' is not 'folder/Program.cs'
 			if (isRelative && matchingComponents < requestedComponents.Count) continue;
+			// An absolute path that is not the document's path only matches a document whose path is not on this machine, e.g. a PDB built
+			// elsewhere or with a path map ('/_/src/Program.cs'). A document that exists on disk is a different file:
+			// 'C:/repo/AppB/Program.cs' must not bind to 'C:/repo/AppA/Program.cs'
+			if (isRelative is false && isExact is false && File.Exists(documentPath)) continue;
 			var match = new SourceDocumentMatch(handle, isExact, matchingComponents, documentPath.Length);
 			if (best is null || match.IsBetterThan(best.Value)) best = match;
 		}

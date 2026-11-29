@@ -73,4 +73,36 @@ public class BreakpointResolveTests(ITestOutputHelper testOutputHelper)
 			}
 		}
 	}
+
+	// An IDE may send every debug session the breakpoints for every file, e.g. two projects' Program.cs. An absolute path to a file that
+	// exists on disk, and is not in the debuggee's PDB, must not bind to a debuggee file that only has the same name
+	[Fact]
+	public async Task SetBreakpoints_AbsolutePathToAnotherExistingFileWithTheSameName_DoesNotBind()
+	{
+		var startSuspended = true;
+		var (debugProtocolHost, adapter, p2) = TestHelper.GetRunningDebugProtocolHost(testOutputHelper, startSuspended);
+		using var _ = adapter;
+		using var __ = new ProcessKiller(p2);
+		using var ___ = debugProtocolHost;
+
+		await debugProtocolHost
+			.WithInitializeRequest()
+			.WithAttachRequest(p2.Id)
+			.WaitForInitializedEvent();
+
+		// Line 1 of another project's Program.cs: bound by file name alone, it would snap to the start of the debuggee's Main, which runs first
+		var otherProgramPath = Path.JoinFromGitRoot("tests", "TopLevelStatementsConsoleApp", "Program.cs");
+		File.Exists(otherProgramPath).Should().BeTrue();
+		var filePath = Path.JoinFromGitRoot("tests", "DebuggableConsoleApp", "SameFileName.cs");
+		debugProtocolHost
+			.WithBreakpointsRequest(1, otherProgramPath)
+			.WithBreakpointsRequest(9, filePath)
+			.WithConfigurationDoneRequest()
+			.WithOptionalResumeRuntime(p2.Id, startSuspended);
+
+		var stoppedEvent = await debugProtocolHost.WaitForStoppedEvent();
+		var topFrame = debugProtocolHost.GetTopStackFrame(stoppedEvent.ThreadId!.Value);
+		topFrame.Source!.Path.Should().Be(filePath);
+		topFrame.Line.Should().Be(9);
+	}
 }

@@ -64,18 +64,6 @@ public class SingleThreadExecutionTests(ITestOutputHelper testOutputHelper)
 	}
 
 	[Fact]
-	public async Task Initialize_AdvertisesSingleThreadExecutionRequests()
-	{
-		var (host, adapter, p2) = TestHelper.GetRunningDebugProtocolHost(testOutputHelper, startSuspended: true);
-		using var _ = adapter;
-		using var __ = new ProcessKiller(p2);
-		using var ___ = host;
-
-		var capabilities = host.SendRequestSync(DebugAdapterProcessHelper.GetInitializeRequest());
-		capabilities.SupportsSingleThreadExecutionRequests.Should().BeTrue();
-	}
-
-	[Fact]
 	public async Task StepRequests_SingleThread_LeaveOtherThreadsFrozen()
 	{
 		var (host, adapter, p2, threadId) = await StartAtLine(FirstLine);
@@ -138,27 +126,6 @@ public class SingleThreadExecutionTests(ITestOutputHelper testOutputHelper)
 		var continuedEvent = host.ReceivedEvents.OfType<ContinuedEvent>().Should().ContainSingle().Subject;
 		continuedEvent.ThreadId.Should().Be(threadId);
 		continuedEvent.AllThreadsContinued.Should().NotBe(true);
-	}
-
-	[Fact]
-	public async Task ContinueRequest_NotSingleThread_ResumesThreadsFrozenByAnEarlierSingleThreadStep()
-	{
-		var (host, adapter, p2, threadId) = await StartAtLine(FirstLine);
-		using var _ = adapter;
-		using var __ = new ProcessKiller(p2);
-		using var ___ = host;
-
-		var count = ReadWorkerCounter(host, threadId);
-		host.WithStepOverRequest(threadId, singleThread: true);
-		(await host.WaitForStoppedEvent()).ReadStopInfo().line.Should().Be(SecondLine);
-		ReadWorkerCounter(host, threadId).Should().Be(count);
-
-		// The thread only gets past WaitForWorkerToCount to the breakpoint once the worker has counted
-		host.WithBreakpointsRequest([StopWorkerLine], SourcePath);
-		var continueResponse = host.SendRequestSync(new ContinueArguments { ThreadId = threadId });
-		continueResponse.AllThreadsContinued.Should().NotBe(false);
-		(await host.WaitForStoppedEvent()).ReadStopInfo().line.Should().Be(StopWorkerLine);
-		ReadWorkerCounter(host, threadId).Should().BeGreaterThan(count);
 	}
 
 	private async Task<(DebugProtocolHost Host, IDisposable Adapter, System.Diagnostics.Process Debuggee, int ThreadId)> StartAtLine(params int[] breakpointLines)

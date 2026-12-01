@@ -379,6 +379,7 @@ public partial class ManagedDebugger
 		Guard.Against.Null(CorProcess);
 		_variableManager.ClearAndDisposeHandleValues();
 		_frameReferenceManager.Clear();
+		_gotoTargets.Clear();
 		RestoreThreadStatesAfterEvaluations();
 		SetThreadsToResume(threadId, singleThread);
 
@@ -553,14 +554,7 @@ public partial class ManagedDebugger
 			ModuleInfo? targetModule = null;
 			ModuleMetadataReader.ResolvedBreakpoint? resolved = null;
 
-			var documentMatches = _modules.Values
-				.Where(moduleInfo => moduleInfo.MetadataReader.HasSymbols)
-				.Select(moduleInfo => (Module: moduleInfo, Document: moduleInfo.MetadataReader.FindDocument(bp.FilePath)))
-				.Where(match => match.Document is not null)
-				.Select(match => (match.Module, Document: match.Document!.Value))
-				.ToList();
-			var bestDocument = documentMatches.Count is 0 ? default : documentMatches.Select(match => match.Document).Aggregate((best, next) => next.IsBetterThan(best) ? next : best);
-			foreach (var (moduleInfo, document) in documentMatches.Where(match => bestDocument.IsBetterThan(match.Document) is false))
+			foreach (var (moduleInfo, document) in FindBestDocumentMatches(bp.FilePath))
 			{
 				resolved = moduleInfo.MetadataReader.ResolveBreakpoint(document, bp.RequestedLine, bp.RequestedColumn);
 				if (resolved is not null)
@@ -600,6 +594,20 @@ public partial class ManagedDebugger
 			bp.Binding = new BreakpointBinding.Unbound($"Error binding breakpoint: {ex.Message}");
 			return false;
 		}
+	}
+
+	/// The modules whose symbols hold the document the path names, only those matching it best
+	private List<(ModuleInfo Module, SourceDocumentMatch Document)> FindBestDocumentMatches(string filePath)
+	{
+		var documentMatches = _modules.Values
+			.Where(moduleInfo => moduleInfo.MetadataReader.HasSymbols)
+			.Select(moduleInfo => (Module: moduleInfo, Document: moduleInfo.MetadataReader.FindDocument(filePath)))
+			.Where(match => match.Document is not null)
+			.Select(match => (match.Module, Document: match.Document!.Value))
+			.ToList();
+		if (documentMatches.Count is 0) return documentMatches;
+		var bestDocument = documentMatches.Select(match => match.Document).Aggregate((best, next) => next.IsBetterThan(best) ? next : best);
+		return documentMatches.Where(match => bestDocument.IsBetterThan(match.Document) is false).ToList();
 	}
 
 	private const string NoSymbolsForDocumentMessage = "The breakpoint will not currently be hit. No symbols have been loaded for this document.";

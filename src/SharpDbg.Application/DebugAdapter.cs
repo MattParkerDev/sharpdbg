@@ -101,6 +101,8 @@ public class DebugAdapter : IDapRequestHandler
 		StepInArguments args => Respond(args, HandleStepInAsync),
 		StepOutArguments args => Respond(args, HandleStepOutAsync),
 		PauseArguments args => Respond(args, HandlePauseAsync),
+		GotoTargetsArguments args => Respond(args, HandleGotoTargetsAsync),
+		GotoArguments args => Respond(args, HandleGotoAsync),
 		DisconnectArguments args => Respond(args, a => HandleDisconnectAsync(a, context)),
 		TerminateArguments args => Respond(args, HandleTerminateAsync),
 		ExceptionInfoArguments args => Respond(args, HandleExceptionInfoAsync),
@@ -377,7 +379,7 @@ public class DebugAdapter : IDapRequestHandler
 			SupportsExceptionInfoRequest = true,
 			SupportsExceptionFilterOptions = true,
 			SupportsStepInTargetsRequest = false,
-			SupportsGotoTargetsRequest = false,
+			SupportsGotoTargetsRequest = true,
 			ExceptionBreakpointFilters =
 			[
 				new ExceptionBreakpointsFilter { Filter = "all", Label = "All Exceptions", Default = false },
@@ -725,6 +727,44 @@ public class DebugAdapter : IDapRequestHandler
 		{
 			_debugger.Pause();
 			return new PauseResponse();
+		});
+	}
+
+	private ValueTask<DapResult<GotoTargetsResponse>> HandleGotoTargetsAsync(GotoTargetsArguments arguments)
+	{
+		if (arguments.Source.Path is not { } sourcePath)
+		{
+			return ValueTask.FromResult<DapResult<GotoTargetsResponse>>(new DapError("Failed to get goto targets: Missing source path"));
+		}
+		var line = ConvertClientLineToDebugger(arguments.Line);
+		var column = arguments.Column is { } requestedColumn ? ConvertClientColumnToDebugger(requestedColumn) : (int?)null;
+		return RunLocked<GotoTargetsResponse>("Failed to get goto targets", () =>
+		{
+			var target = _debugger.GetGotoTarget(sourcePath, line, column);
+			return new GotoTargetsResponse
+			{
+				Targets =
+				[
+					new GotoTarget
+					{
+						Id = target.Id,
+						Label = target.Label,
+						Line = ConvertDebuggerLineToClient(target.Line),
+						Column = ConvertDebuggerColumnToClient(target.Column),
+						EndLine = ConvertDebuggerLineToClient(target.EndLine),
+						EndColumn = ConvertDebuggerColumnToClient(target.EndColumn)
+					}
+				]
+			};
+		});
+	}
+
+	private ValueTask<DapResult<GotoResponse>> HandleGotoAsync(GotoArguments arguments)
+	{
+		return RunLocked<GotoResponse>("Failed to goto", () =>
+		{
+			_debugger.Goto(arguments.ThreadId, arguments.TargetId);
+			return new GotoResponse();
 		});
 	}
 

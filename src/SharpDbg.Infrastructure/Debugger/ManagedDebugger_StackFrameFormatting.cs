@@ -20,7 +20,8 @@ public partial class ManagedDebugger
 	private static string GetMethodFormattedName(ModuleInfo moduleInfo, int methodToken, IReadOnlyList<ICorDebugType> typeAndMethodTypeArguments) =>
 		GetMethodFormattedName(moduleInfo, methodToken, typeAndMethodTypeArguments, MethodNameStyle.StackFrame);
 
-	private static string GetMethodFormattedName(ModuleInfo moduleInfo, int methodToken, IReadOnlyList<ICorDebugType> typeAndMethodTypeArguments, MethodNameStyle style)
+	/// <param name="typeAndMethodTypeArguments">Null for the generic parameters' own names</param>
+	private static string GetMethodFormattedName(ModuleInfo moduleInfo, int methodToken, IReadOnlyList<ICorDebugType>? typeAndMethodTypeArguments, MethodNameStyle style)
 	{
 		try
 		{
@@ -30,19 +31,16 @@ public partial class ManagedDebugger
 			var declaringTypeHandle = methodDefinition.GetDeclaringType();
 			var typeArgumentCount = reader.GetTypeDefinition(declaringTypeHandle).GetGenericParameters().Count;
 			var methodArgumentCount = methodDefinition.GetGenericParameters().Count;
-			if (typeAndMethodTypeArguments.Count < typeArgumentCount + methodArgumentCount)
+			if (typeAndMethodTypeArguments is not null && typeAndMethodTypeArguments.Count < typeArgumentCount + methodArgumentCount)
 			{
 				throw new InvalidOperationException("The frame did not provide all generic type arguments.");
 			}
-			var typeArgumentNames = typeAndMethodTypeArguments
-				.Take(typeArgumentCount)
-				.Select(GetCorDebugTypeFriendlyName)
-				.ToList();
-			var methodArgumentNames = typeAndMethodTypeArguments
-				.Skip(typeArgumentCount)
-				.Take(methodArgumentCount)
-				.Select(GetCorDebugTypeFriendlyName)
-				.ToList();
+			var typeArgumentNames = typeAndMethodTypeArguments is null
+				? GetGenericParameterNames(reader, reader.GetTypeDefinition(declaringTypeHandle).GetGenericParameters())
+				: typeAndMethodTypeArguments.Take(typeArgumentCount).Select(GetCorDebugTypeFriendlyName).ToList();
+			var methodArgumentNames = typeAndMethodTypeArguments is null
+				? GetGenericParameterNames(reader, methodDefinition.GetGenericParameters())
+				: typeAndMethodTypeArguments.Skip(typeArgumentCount).Take(methodArgumentCount).Select(GetCorDebugTypeFriendlyName).ToList();
 
 			var genericContext = new FrameDisplayGenericContext(typeArgumentNames, methodArgumentNames);
 			var className = GetFormattedTypeName(reader, declaringTypeHandle, typeArgumentNames);
@@ -60,6 +58,9 @@ public partial class ManagedDebugger
 			return "Unknown";
 		}
 	}
+
+	private static List<string> GetGenericParameterNames(MetadataReader reader, GenericParameterHandleCollection parameters) =>
+		parameters.Select(handle => reader.GetString(reader.GetGenericParameter(handle).Name)).ToList();
 
 	private static string GetFormattedParameters(MetadataReader reader, MethodDefinition methodDefinition, MethodSignature<string> signature)
 	{

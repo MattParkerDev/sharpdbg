@@ -234,6 +234,7 @@ public partial class ModuleMetadataReader : IDisposable
 		_pdbProvider?.Dispose();
 		_pdbProvider = provider;
 		_pdbMetadataReader = reader;
+		_sequencePointsByLine = null;
 	}
 
 	public (string sourceFilePath, int startLine, int endLine, int startColumn, int endColumn)? GetSourceLocationForOffset(int methodToken, int ilOffset)

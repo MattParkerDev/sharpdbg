@@ -145,8 +145,10 @@ public class GotoTests(ITestOutputHelper testOutputHelper)
 
 	private static async Task<StoppedEvent> Goto(DebugProtocolHost debugProtocolHost, int threadId, int line, int column = 3)
 	{
-		GotoRequest(debugProtocolHost, threadId, TargetId(GotoTargets(debugProtocolHost, line, column))).ShouldBeResponse();
-		return await debugProtocolHost.WaitForStoppedEvent();
+		var targetId = TargetId(GotoTargets(debugProtocolHost, line, column));
+		var (result, stop) = await debugProtocolHost.SendRequestAndWaitForStop(new GotoArguments { ThreadId = threadId, TargetId = targetId });
+		result.ShouldBeResponse();
+		return stop;
 	}
 
 	private static void AssertTarget(DapResult<GotoTargetsResponse> result, string method, int line, int column, int endLine, int endColumn)

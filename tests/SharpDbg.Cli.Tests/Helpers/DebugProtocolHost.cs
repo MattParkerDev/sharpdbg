@@ -77,6 +77,28 @@ public sealed class DebugProtocolHost : IDisposable
 
 	public DapResult<TResponse> SendRequest<TResponse>(IDapRequest<TResponse> request) => _connection.SendRequest(request);
 
+	/// <summary>
+	/// Sends a request that reports a stop, and waits for the stop. Fails if the stop was received before the response, as the protocol
+	/// has the response sent first
+	/// </summary>
+	public async Task<(DapResult<TResponse> Result, StoppedEvent Stop)> SendRequestAndWaitForStop<TResponse>(IDapRequest<TResponse> request)
+	{
+		Task<DapResult<TResponse>>? response = null;
+		var respondedFirst = 0; // 0 unknown, 1 yes, 2 no
+		// The reader completes a response before it queues any event received after it, so a response sent first is complete here
+		using var subscription = _connection.OnEvent<StoppedEvent>(_ =>
+		{
+			SpinWait.SpinUntil(() => Volatile.Read(ref response) is not null);
+			Interlocked.CompareExchange(ref respondedFirst, response!.IsCompleted ? 1 : 2, 0);
+		});
+		Volatile.Write(ref response, _connection.SendRequestAsync(request));
+		var result = await response;
+		var stop = await WaitForEvent<StoppedEvent>();
+		SpinWait.SpinUntil(() => Volatile.Read(ref respondedFirst) is not 0, DefaultEventTimeout);
+		if (respondedFirst is not 1) throw new InvalidOperationException($"The stopped event for '{request.Command}' was received before its response");
+		return (result, stop);
+	}
+
 	/// <summary>Sends a request, throwing <see cref="DapRequestFailedException"/> if the adapter responds with an error.</summary>
 	public TResponse SendRequestSync<TResponse>(IDapRequest<TResponse> request) => _connection.SendRequest(request) switch
 	{

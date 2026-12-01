@@ -25,6 +25,8 @@ public class DebugAdapter : IDapRequestHandler
 	private bool _clientLinesStartAt1 = true;
 	private bool _clientColumnsStartAt1 = true;
 	private int _shutdownRequested;
+	// Set while a request that reports a stop itself runs, as the protocol has its response sent before the stopped event
+	private DapRequestContext? _stopsAfterResponseOf;
 
 	/// <summary>
 	/// Raised once the debug session has ended (a disconnect request has been fully handled).
@@ -100,9 +102,9 @@ public class DebugAdapter : IDapRequestHandler
 		NextArguments args => Respond(args, HandleNextAsync),
 		StepInArguments args => Respond(args, HandleStepInAsync),
 		StepOutArguments args => Respond(args, HandleStepOutAsync),
-		PauseArguments args => Respond(args, HandlePauseAsync),
+		PauseArguments args => Respond(args, a => HandlePauseAsync(a, context)),
 		GotoTargetsArguments args => Respond(args, HandleGotoTargetsAsync),
-		GotoArguments args => Respond(args, HandleGotoAsync),
+		GotoArguments args => Respond(args, a => HandleGotoAsync(a, context)),
 		DisconnectArguments args => Respond(args, a => HandleDisconnectAsync(a, context)),
 		TerminateArguments args => Respond(args, HandleTerminateAsync),
 		ExceptionInfoArguments args => Respond(args, HandleExceptionInfoAsync),
@@ -156,7 +158,7 @@ public class DebugAdapter : IDapRequestHandler
 	{
 		_debugger.OnStopped += (threadId, reason) =>
 		{
-			Connection.SendEvent(new StoppedEvent
+			SendStoppedEvent(new StoppedEvent
 			{
 				Reason = ConvertStopReason(reason),
 				ThreadId = threadId,
@@ -166,7 +168,7 @@ public class DebugAdapter : IDapRequestHandler
 
 		_debugger.OnStopped2 += (threadId, filePath, line, column, reason, hitBreakpointIds) =>
 		{
-			Connection.SendEvent(new StoppedEvent
+			SendStoppedEvent(new StoppedEvent
 			{
 				Reason = ConvertStopReason(reason),
 				ThreadId = threadId,
@@ -721,13 +723,13 @@ public class DebugAdapter : IDapRequestHandler
 		});
 	}
 
-	private ValueTask<DapResult<PauseResponse>> HandlePauseAsync(PauseArguments arguments)
+	private ValueTask<DapResult<PauseResponse>> HandlePauseAsync(PauseArguments arguments, DapRequestContext context)
 	{
-		return RunLocked<PauseResponse>("Failed to pause", () =>
+		return RunLocked<PauseResponse>("Failed to pause", () => WithStopsAfterResponse<PauseResponse>(context, () =>
 		{
 			_debugger.Pause();
 			return new PauseResponse();
-		});
+		}));
 	}
 
 	private ValueTask<DapResult<GotoTargetsResponse>> HandleGotoTargetsAsync(GotoTargetsArguments arguments)
@@ -759,13 +761,32 @@ public class DebugAdapter : IDapRequestHandler
 		});
 	}
 
-	private ValueTask<DapResult<GotoResponse>> HandleGotoAsync(GotoArguments arguments)
+	private ValueTask<DapResult<GotoResponse>> HandleGotoAsync(GotoArguments arguments, DapRequestContext context)
 	{
-		return RunLocked<GotoResponse>("Failed to goto", () =>
+		return RunLocked<GotoResponse>("Failed to goto", () => WithStopsAfterResponse<GotoResponse>(context, () =>
 		{
 			_debugger.Goto(arguments.ThreadId, arguments.TargetId);
 			return new GotoResponse();
-		});
+		}));
+	}
+
+	private DapResult<T> WithStopsAfterResponse<T>(DapRequestContext context, Func<DapResult<T>> func)
+	{
+		_stopsAfterResponseOf = context;
+		try
+		{
+			return func();
+		}
+		finally
+		{
+			_stopsAfterResponseOf = null;
+		}
+	}
+
+	private void SendStoppedEvent(StoppedEvent stoppedEvent)
+	{
+		if (_stopsAfterResponseOf is { } context) context.OnResponseSent(() => Connection.SendEvent(stoppedEvent));
+		else Connection.SendEvent(stoppedEvent);
 	}
 
 	private async ValueTask<DapResult<DisconnectResponse>> HandleDisconnectAsync(DisconnectArguments arguments, DapRequestContext context)

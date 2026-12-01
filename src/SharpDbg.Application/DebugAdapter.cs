@@ -27,6 +27,9 @@ public class DebugAdapter : IDapRequestHandler
 	private int _shutdownRequested;
 	// Set while a request that reports a stop itself runs, as the protocol has its response sent before the stopped event
 	private DapRequestContext? _stopsAfterResponseOf;
+	// Completes once that request's response and stops are sent. The next request waits for it, so cannot run between them
+	private Task _heldStopsSent = Task.CompletedTask;
+	private bool _heldStop;
 
 	/// <summary>
 	/// Raised once the debug session has ended (a disconnect request has been fully handled).
@@ -127,6 +130,8 @@ public class DebugAdapter : IDapRequestHandler
 		{
 			using (await _debugger.DapRequestAndRuntimeEventLock.LockAsync())
 			{
+				// A response that cannot be sent stops the connection
+				if (_heldStopsSent.IsCompleted is false) await Task.WhenAny(_heldStopsSent, Connection.Completion);
 				await _debugger.DrainRuntimeEventQueue();
 				return await func().ConfigureAwait(false);
 			}
@@ -773,6 +778,7 @@ public class DebugAdapter : IDapRequestHandler
 	private DapResult<T> WithStopsAfterResponse<T>(DapRequestContext context, Func<DapResult<T>> func)
 	{
 		_stopsAfterResponseOf = context;
+		_heldStop = false;
 		try
 		{
 			return func();
@@ -780,12 +786,23 @@ public class DebugAdapter : IDapRequestHandler
 		finally
 		{
 			_stopsAfterResponseOf = null;
+			if (_heldStop)
+			{
+				// Registered after the held stops, so it runs after they are sent
+				var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				context.OnResponseSent(() => sent.TrySetResult());
+				_heldStopsSent = sent.Task;
+			}
 		}
 	}
 
 	private void SendStoppedEvent(StoppedEvent stoppedEvent)
 	{
-		if (_stopsAfterResponseOf is { } context) context.OnResponseSent(() => Connection.SendEvent(stoppedEvent));
+		if (_stopsAfterResponseOf is { } context)
+		{
+			context.OnResponseSent(() => Connection.SendEvent(stoppedEvent));
+			_heldStop = true;
+		}
 		else Connection.SendEvent(stoppedEvent);
 	}
 

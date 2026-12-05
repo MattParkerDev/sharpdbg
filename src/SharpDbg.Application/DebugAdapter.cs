@@ -106,6 +106,7 @@ public class DebugAdapter : IDapRequestHandler
 		StepInArguments args => Respond(args, HandleStepInAsync),
 		StepOutArguments args => Respond(args, HandleStepOutAsync),
 		PauseArguments args => Respond(args, a => HandlePauseAsync(a, context)),
+		BreakpointLocationsArguments args => Respond(args, HandleBreakpointLocationsAsync),
 		GotoTargetsArguments args => Respond(args, HandleGotoTargetsAsync),
 		GotoArguments args => Respond(args, a => HandleGotoAsync(a, context)),
 		DisconnectArguments args => Respond(args, a => HandleDisconnectAsync(a, context)),
@@ -387,6 +388,7 @@ public class DebugAdapter : IDapRequestHandler
 			SupportsExceptionFilterOptions = true,
 			SupportsStepInTargetsRequest = false,
 			SupportsGotoTargetsRequest = true,
+			SupportsBreakpointLocationsRequest = true,
 			ExceptionBreakpointFilters =
 			[
 				new ExceptionBreakpointsFilter { Filter = "all", Label = "All Exceptions", Default = false },
@@ -735,6 +737,30 @@ public class DebugAdapter : IDapRequestHandler
 			_debugger.Pause();
 			return new PauseResponse();
 		}));
+	}
+
+	private ValueTask<DapResult<BreakpointLocationsResponse>> HandleBreakpointLocationsAsync(BreakpointLocationsArguments arguments)
+	{
+		if (arguments.Source.Path is not { } sourcePath)
+		{
+			return ValueTask.FromResult<DapResult<BreakpointLocationsResponse>>(new DapError("Failed to get breakpoint locations: Missing source path"));
+		}
+		var line = ConvertClientLineToDebugger(arguments.Line);
+		var column = arguments.Column is { } requestedColumn ? ConvertClientColumnToDebugger(requestedColumn) : (int?)null;
+		var endLine = arguments.EndLine is { } requestedEndLine ? ConvertClientLineToDebugger(requestedEndLine) : (int?)null;
+		var endColumn = arguments.EndColumn is { } requestedEndColumn ? ConvertClientColumnToDebugger(requestedEndColumn) : (int?)null;
+		return RunLocked<BreakpointLocationsResponse>("Failed to get breakpoint locations", () => new BreakpointLocationsResponse
+		{
+			Breakpoints = _debugger.GetBreakpointLocations(sourcePath, line, column, endLine, endColumn)
+				.Select(location => new BreakpointLocation
+				{
+					Line = ConvertDebuggerLineToClient(location.Line),
+					Column = ConvertDebuggerColumnToClient(location.Column),
+					EndLine = ConvertDebuggerLineToClient(location.EndLine),
+					EndColumn = ConvertDebuggerColumnToClient(location.EndColumn)
+				})
+				.ToList()
+		});
 	}
 
 	private ValueTask<DapResult<GotoTargetsResponse>> HandleGotoTargetsAsync(GotoTargetsArguments arguments)

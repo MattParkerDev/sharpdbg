@@ -10,7 +10,7 @@ public partial class ManagedDebugger
 {
 	private readonly record struct GotoTarget(CORDB_ADDRESS ModuleBaseAddress, int MethodToken, int ILOffset);
 
-	// Only valid until the debuggee next runs or a goto is done, as vsdbg does
+	// Only valid until the debuggee next runs or a goto is done
 	private readonly Dictionary<int, GotoTarget> _gotoTargets = [];
 	private int _nextGotoTargetId = 1;
 

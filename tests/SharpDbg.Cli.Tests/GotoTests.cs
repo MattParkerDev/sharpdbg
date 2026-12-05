@@ -89,7 +89,7 @@ public class GotoTests(ITestOutputHelper testOutputHelper)
 		var onOtherThread = GotoRequest(debugProtocolHost, noManagedFrames, TargetId(GotoTargets(debugProtocolHost, 11, 3)));
 		(Error(onOtherThread)?.Message).Should().Contain("not stopped in managed code");
 
-		// Still at line 8 (vsdbg cannot give a stack trace until the next stop)
+		// Still at line 8
 		(await debugProtocolHost.WithStepOverRequest(threadId).WaitForStoppedEvent()).ReadStopInfo().line.Should().Be(9);
 		Evaluate(debugProtocolHost, threadId, "counter").Should().Be("1");
 	}

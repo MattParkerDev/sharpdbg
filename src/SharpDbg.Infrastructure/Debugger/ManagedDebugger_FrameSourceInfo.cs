@@ -33,6 +33,7 @@ public partial class ManagedDebugger
 			if (GetCachedOrGeneratePdb(module))
 			{
 				module.SymbolsFromDecompiled = true;
+				OnModuleChanged?.Invoke(module);
 			}
 		}
 

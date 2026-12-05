@@ -168,6 +168,7 @@ public partial class ManagedDebugger
 			if (GetCachedOrGeneratePdb(module))
 			{
 				module.SymbolsFromDecompiled = true;
+				OnModuleChanged?.Invoke(module);
 			}
 		}
 		if (module.MetadataReader.HasSymbols is false) return null;

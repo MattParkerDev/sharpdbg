@@ -107,6 +107,7 @@ public class DebugAdapter : IDapRequestHandler
 		StepOutArguments args => Respond(args, HandleStepOutAsync),
 		PauseArguments args => Respond(args, a => HandlePauseAsync(a, context)),
 		BreakpointLocationsArguments args => Respond(args, HandleBreakpointLocationsAsync),
+		ModulesArguments args => Respond(args, HandleModulesAsync),
 		GotoTargetsArguments args => Respond(args, HandleGotoTargetsAsync),
 		GotoArguments args => Respond(args, a => HandleGotoAsync(a, context)),
 		DisconnectArguments args => Respond(args, a => HandleDisconnectAsync(a, context)),
@@ -265,32 +266,9 @@ public class DebugAdapter : IDapRequestHandler
 			});
 		};
 
-		_debugger.OnModuleLoaded += (id, name, path) =>
-		{
-			Connection.SendEvent(new ModuleEvent
-			{
-				Reason = ModuleEvent.ReasonValue.New,
-				Module = new Module
-				{
-					Id = id,
-					Name = name,
-					Path = path
-				}
-			});
-		};
-		_debugger.OnModuleUnloaded += (id, name, path) =>
-		{
-			Connection.SendEvent(new ModuleEvent
-			{
-				Reason = ModuleEvent.ReasonValue.Removed,
-				Module = new Module
-				{
-					Id = id,
-					Name = name,
-					Path = path
-				}
-			});
-		};
+		_debugger.OnModuleLoaded += module => Connection.SendEvent(new ModuleEvent { Reason = ModuleEvent.ReasonValue.New, Module = ToDapModule(module) });
+		_debugger.OnModuleChanged += module => Connection.SendEvent(new ModuleEvent { Reason = ModuleEvent.ReasonValue.Changed, Module = ToDapModule(module) });
+		_debugger.OnModuleUnloaded += module => Connection.SendEvent(new ModuleEvent { Reason = ModuleEvent.ReasonValue.Removed, Module = ToDapModule(module) });
 
 		_debugger.OnProcessStarted += (processId, name) =>
 		{
@@ -389,6 +367,7 @@ public class DebugAdapter : IDapRequestHandler
 			SupportsStepInTargetsRequest = false,
 			SupportsGotoTargetsRequest = true,
 			SupportsBreakpointLocationsRequest = true,
+			SupportsModulesRequest = true,
 			ExceptionBreakpointFilters =
 			[
 				new ExceptionBreakpointsFilter { Filter = "all", Label = "All Exceptions", Default = false },
@@ -762,6 +741,29 @@ public class DebugAdapter : IDapRequestHandler
 				.ToList()
 		});
 	}
+
+	private ValueTask<DapResult<ModulesResponse>> HandleModulesAsync(ModulesArguments arguments)
+	{
+		return RunLocked<ModulesResponse>("Failed to get modules", () =>
+		{
+			var (modules, total) = _debugger.GetModules(arguments.StartModule, arguments.ModuleCount);
+			return new ModulesResponse { Modules = modules.Select(ToDapModule).ToList(), TotalModules = total };
+		});
+	}
+
+	private static Module ToDapModule(ModuleInfo module) => new()
+	{
+		Id = module.Id,
+		Name = module.ModuleName,
+		Path = module.ModulePath,
+		IsOptimized = module.IsOptimized,
+		IsUserCode = module.IsUserCode && module.MetadataReader.HasSymbols && module.SymbolsFromDecompiled is false,
+		Version = module.Version,
+		SymbolStatus = module.MetadataReader.HasSymbols
+			? module.SymbolsFromDecompiled ? "Symbols decompiled." : "Symbols loaded."
+			: "Cannot find or open the PDB file.",
+		SymbolFilePath = module.MetadataReader.SymbolFilePath
+	};
 
 	private ValueTask<DapResult<GotoTargetsResponse>> HandleGotoTargetsAsync(GotoTargetsArguments arguments)
 	{

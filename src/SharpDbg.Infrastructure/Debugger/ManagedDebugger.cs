@@ -34,6 +34,7 @@ public partial class ManagedDebugger
 	private int? _mainThreadId;
 	private int? _oldestThreadId;
 	private readonly Dictionary<CORDB_ADDRESS, ModuleInfo> _modules = new();
+	private int _lastModuleId;
 	private readonly HashSet<COR_TYPEID> _initializedStaticTypes = [];
 	private ICorDebugFunction? _suppressFinalizeFunction;
 	/// <summary>
@@ -65,8 +66,10 @@ public partial class ManagedDebugger
 	public event Action? OnTerminated;
 	public event Action<int>? OnThreadStarted;
 	public event Action<int>? OnThreadExited;
-	public event Action<string, string, string>? OnModuleLoaded;
-	public event Action<string, string, string>? OnModuleUnloaded;
+	public event Action<ModuleInfo>? OnModuleLoaded;
+	// Its symbols were decompiled
+	public event Action<ModuleInfo>? OnModuleChanged;
+	public event Action<ModuleInfo>? OnModuleUnloaded;
 	// Output text, isError (true for stderr, false for stdout)
 	public event Action<string, bool>? OnOutput;
 	// Debugger messages the user should see, e.g. a breakpoint condition that failed to evaluate

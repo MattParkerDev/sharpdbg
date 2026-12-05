@@ -138,7 +138,7 @@ public partial class ManagedDebugger
 			corModule.SetJMCStatus(true, 0, []);
 		}
 
-		var moduleInfo = new ModuleInfo(corModule, modulePath, metadataReader, isUserCode);
+		var moduleInfo = new ModuleInfo(++_lastModuleId, corModule, modulePath, metadataReader, isUserCode);
 		_modules[baseAddress] = moduleInfo;
 		ModuleSet_Version++;
 		TryBindEntryBreakpoint(moduleInfo);
@@ -153,8 +153,7 @@ public partial class ManagedDebugger
 			_expressionEvaluator = new CilExpressionEvaluator(runtimeAssemblyPrimitiveTypeClasses, this);
 		}
 
-		// Fire the module loaded event
-		OnModuleLoaded?.Invoke(modulePath, Path.GetFileName(modulePath), modulePath);
+		OnModuleLoaded?.Invoke(moduleInfo);
 
 		// Try to bind any pending breakpoints now that we have a new module with symbols
 		if (metadataReader.HasSymbols)
@@ -208,7 +207,7 @@ public partial class ManagedDebugger
 			}
 		}
 
-		OnModuleUnloaded?.Invoke(moduleInfo.ModulePath, moduleInfo.ModuleName, moduleInfo.ModulePath);
+		OnModuleUnloaded?.Invoke(moduleInfo);
 		Continue();
 	}
 

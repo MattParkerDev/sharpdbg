@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using ICorDebugSharp;
 
 namespace SharpDbg.Infrastructure.Debugger;
@@ -33,9 +34,18 @@ public class ModuleInfo : IDisposable
 	/// </summary>
 	public CORDB_ADDRESS BaseAddress { get; }
 	public bool IsUserCode { get; }
+	// User code is recognised by its optimizations being disabled
+	public bool IsOptimized => IsUserCode is false;
+	/// <summary>
+	/// Unique for the session, increasing in load order
+	/// </summary>
+	public int Id { get; }
+	public string? Version { get; }
 
-	public ModuleInfo(ICorDebugModule module, string modulePath, ModuleMetadataReader metadataReader, bool isUserCode)
+	public ModuleInfo(int id, ICorDebugModule module, string modulePath, ModuleMetadataReader metadataReader, bool isUserCode)
 	{
+		Id = id;
+		Version = ReadFileVersion(modulePath);
 		Module = module;
 		ModulePath = modulePath;
 		IsUserCode = isUserCode;
@@ -70,6 +80,20 @@ public class ModuleInfo : IDisposable
 		}
 
 		return false;
+	}
+
+	private static string? ReadFileVersion(string modulePath)
+	{
+		if (File.Exists(modulePath) is false) return null;
+		try
+		{
+			var info = FileVersionInfo.GetVersionInfo(modulePath);
+			return $"{info.FileMajorPart}.{info.FileMinorPart:00}.{info.FileBuildPart}.{info.FilePrivatePart}";
+		}
+		catch
+		{
+			return null;
+		}
 	}
 
 	public void Dispose()

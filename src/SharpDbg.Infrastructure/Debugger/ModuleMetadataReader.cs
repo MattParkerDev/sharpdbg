@@ -21,6 +21,8 @@ public partial class ModuleMetadataReader : IDisposable
 	private Guid? _mvid;
 	internal Guid Mvid => _mvid ??= _peMetadataReader.GetGuid(_peMetadataReader.GetModuleDefinition().Mvid);
 	public bool HasSymbols => _pdbMetadataReader is not null;
+	// Null for an embedded PDB
+	public string? SymbolFilePath { get; private set; }
 
 	internal (int MethodToken, int ILOffset)? ResolveManagedEntryPoint()
 	{
@@ -97,7 +99,7 @@ public partial class ModuleMetadataReader : IDisposable
 		try
 		{
 			provider = MetadataReaderProvider.FromPortablePdbStream(File.OpenRead(pdbPath), MetadataStreamOptions.PrefetchMetadata);
-			SetPdbProvider(provider);
+			SetPdbProvider(provider, pdbPath);
 			return true;
 		}
 		catch
@@ -200,7 +202,7 @@ public partial class ModuleMetadataReader : IDisposable
 
 			if (codeViewData.Age == 1 && pdbId == expectedId)
 			{
-				SetPdbProvider(provider);
+				SetPdbProvider(provider, pdbPath);
 				return true;
 			}
 
@@ -219,7 +221,7 @@ public partial class ModuleMetadataReader : IDisposable
 	{
 		try
 		{
-			SetPdbProvider(_peReader.ReadEmbeddedPortablePdbDebugDirectoryData(embeddedPdbEntry));
+			SetPdbProvider(_peReader.ReadEmbeddedPortablePdbDebugDirectoryData(embeddedPdbEntry), null);
 			return true;
 		}
 		catch
@@ -228,12 +230,13 @@ public partial class ModuleMetadataReader : IDisposable
 		}
 	}
 
-	private void SetPdbProvider(MetadataReaderProvider provider)
+	private void SetPdbProvider(MetadataReaderProvider provider, string? pdbPath)
 	{
 		var reader = provider.GetMetadataReader();
 		_pdbProvider?.Dispose();
 		_pdbProvider = provider;
 		_pdbMetadataReader = reader;
+		SymbolFilePath = pdbPath;
 		_sequencePointsByDocument = null;
 	}
 

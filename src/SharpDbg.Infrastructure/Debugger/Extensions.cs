@@ -200,7 +200,11 @@ public static class Extensions
 			thread.Process.Continue(false);
 			evalEvent = await WaitForEvalEventOrAbortAsync(eval, evalStatus, processEventsUntilEvalEventFunc());
 		}
-		if (evalStatus.WasRejectedForCrossThreadDependency(eval)) throw new ManagedDebugger.EvalException("Evaluation needs other threads to run");
+		if (evalStatus.WasRejectedForCrossThreadDependency(eval))
+		{
+			TryDisposeEvalResult(evalEvent);
+			throw new ManagedDebugger.EvalException("Evaluation needs other threads to run");
+		}
 		if (evalEvent is EvalCompleteCorDebugManagedCallbackEventArgs completeEvent)
 		{
 			if (completeEvent.Eval != eval) throw new ManagedDebugger.EvalException("EvalComplete callback error - Eval does not match");
@@ -244,8 +248,23 @@ public static class Extensions
 				throw new ManagedDebugger.EvalException($"Evaluation timed out after {EvalTimeout.TotalSeconds:0} seconds and could not be aborted");
 			}
 		}
-		await evalEventTask;
+		var abortedEvent = await evalEventTask;
+		TryDisposeEvalResult(abortedEvent);
 		throw new ManagedDebugger.EvalException($"Evaluation timed out after {EvalTimeout.TotalSeconds:0} seconds");
+	}
+
+	private static void TryDisposeEvalResult(CorDebugManagedCallbackEventArgs evalEvent)
+	{
+		var eval = evalEvent switch
+		{
+			EvalCompleteCorDebugManagedCallbackEventArgs completeEvent => completeEvent.Eval,
+			EvalExceptionCorDebugManagedCallbackEventArgs exceptionEvent => exceptionEvent.Eval,
+			_ => null
+		};
+		if (eval is not null && eval.TryGetResult(out var result) is Cor.S_OK && result is ICorDebugHandleValue handle)
+		{
+			handle.TryDispose();
+		}
 	}
 
 	/// Whether <paramref name="task"/> completes, successfully or not, within <paramref name="timeout"/>. Unlike Task.WhenAny with a Task.Delay,

@@ -173,15 +173,20 @@ public partial class AsyncStepper
 	/// </remarks>
 	private async Task<bool> SetNotificationForWaitCompletion(ICorDebugValue builder, ICorDebugILFrame frame, ICorDebugThread thread)
 	{
+		ICorDebugHandleValue? task = null;
 		try
 		{
-			var task = await GetObjectIdForDebugger(builder, frame);
+			task = await GetObjectIdForDebugger(builder, frame);
 			if (task is null) return false;
 			return await SetNotificationForWaitCompletion(task, thread);
 		}
 		catch (Exception)
 		{
 			return false;
+		}
+		finally
+		{
+			task?.TryDispose();
 		}
 	}
 

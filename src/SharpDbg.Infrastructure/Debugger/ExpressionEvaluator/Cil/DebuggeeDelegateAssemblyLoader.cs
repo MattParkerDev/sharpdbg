@@ -54,17 +54,24 @@ internal sealed class DebuggeeDelegateAssemblyLoader(
 	{
 		if (_sessionId is not { } sessionId) return;
 		_sessionId = null;
-		var end = await GetMaterializerFunctionAsync("End");
-		var sessionIdArgument = CreateInt32(sessionId);
-		await context.Thread.CreateEval().CallParameterizedFunctionAsync(
-			debugger.ProcessRuntimeEventsUntilEvalEvent,
-			debugger.EvalStatus,
-			end,
-			0,
-			null,
-			1,
-			[sessionIdArgument],
-			throwOnException: true);
+		try
+		{
+			var end = await GetMaterializerFunctionAsync("End");
+			var sessionIdArgument = CreateInt32(sessionId);
+			await context.Thread.CreateEval().CallParameterizedFunctionAsync(
+				debugger.ProcessRuntimeEventsUntilEvalEvent,
+				debugger.EvalStatus,
+				end,
+				0,
+				null,
+				1,
+				[sessionIdArgument],
+				throwOnException: true);
+		}
+		catch (Exception)
+		{
+			// Best-effort cleanup; avoid masking an earlier evaluation error (e.g. debuggee exit or eval timeout)
+		}
 	}
 
 	private async Task<ModuleInfo> EnsureMaterializerLoadedAsync()

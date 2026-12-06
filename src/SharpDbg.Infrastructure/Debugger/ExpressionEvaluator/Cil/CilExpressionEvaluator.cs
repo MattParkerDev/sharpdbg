@@ -61,11 +61,12 @@ internal sealed class CilExpressionEvaluator(RuntimeAssemblyPrimitiveTypeClasses
 					&& method.DecodeSignature(EvaluationMetadataResolver.SignatureNameProvider.Instance, genericContext: null).ParameterTypes is [nameof(PrimitiveTypeCode.String)];
 			});
 		if (load.IsNil) return false;
+		using var handles = new EvaluationHandleScope();
 		try
 		{
-			var name = await context.Thread.CreateEval().NewStringAsync(debugger.ProcessRuntimeEventsUntilEvalEvent, debugger.EvalStatus, assemblyName, throwOnException: true)
+			var name = handles.Track(await context.Thread.CreateEval().NewStringAsync(debugger.ProcessRuntimeEventsUntilEvalEvent, debugger.EvalStatus, assemblyName, throwOnException: true))
 				?? throw new InvalidOperationException("Failed to create the assembly name");
-			await context.Thread.CreateEval().CallParameterizedFunctionAsync(
+			handles.Track(await context.Thread.CreateEval().CallParameterizedFunctionAsync(
 				debugger.ProcessRuntimeEventsUntilEvalEvent,
 				debugger.EvalStatus,
 				coreLib.Module.GetFunctionFromToken(MetadataTokens.GetToken(load)),
@@ -73,7 +74,7 @@ internal sealed class CilExpressionEvaluator(RuntimeAssemblyPrimitiveTypeClasses
 				null,
 				1,
 				[name],
-				throwOnException: true);
+				throwOnException: true));
 		}
 		catch (ManagedDebugger.EvalException)
 		{

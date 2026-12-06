@@ -68,10 +68,7 @@ public partial class ManagedDebugger
 		Marshal.ThrowExceptionForHR(frame.TrySetIP(offset));
 
 		// Setting the IP invalidates the thread's frames
-		_gotoTargets.Clear();
-		_variableManager.ClearAndDisposeHandleValues();
-		_frameReferenceManager.Clear();
-		_frames.Clear();
+		ClearStopState();
 		ReportStopAtActiveFrame(thread, "goto");
 	}
 

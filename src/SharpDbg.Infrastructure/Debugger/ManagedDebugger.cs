@@ -368,6 +368,15 @@ public partial class ManagedDebugger
 		ReportStop(thread.Id, reason, sourceInfo is { } source ? (source.FilePath, source.StartLine, source.StartColumn) : null, sourceInfo is null ? null : hitBreakpointIds);
 	}
 
+	private void ClearStopState(bool tryDisposeHandles = false)
+	{
+		if (tryDisposeHandles) _variableManager.ClearAndTryDisposeHandleValues();
+		else _variableManager.ClearAndDisposeHandleValues();
+		_frameReferenceManager.Clear();
+		_frames.Clear();
+		_gotoTargets.Clear();
+	}
+
 	/// <summary>
 	/// Continue from a stop reported to the client. The stop's variable and frame references are no longer valid
 	/// </summary>
@@ -380,9 +389,7 @@ public partial class ManagedDebugger
 	{
 		if (_run is not RunState.Stopped) throw new InvalidOperationException("The debuggee is not stopped");
 		Guard.Against.Null(CorProcess);
-		_variableManager.ClearAndDisposeHandleValues();
-		_frameReferenceManager.Clear();
-		_gotoTargets.Clear();
+		ClearStopState();
 		RestoreThreadStatesAfterEvaluations();
 		SetThreadsToResume(threadId, singleThread);
 
@@ -740,10 +747,19 @@ public partial class ManagedDebugger
 	private void Dispose()
 	{
 		// A client may call Terminate, then Disconnect, both of which call Dispose. Dispose only needs to be run once.
+		// Unsubscribe from callbacks and complete the event channel regardless of session state, so ProcessRuntimeEventQueue
+		// exits even if Dispose is called before Debugging starts (e.g. NotStarted, Attaching, or WaitingForRemoteDebuggee).
+		_callbacks.OnAnyEvent -= QueueEvent;
+		_runtimeEventChannel.Writer.TryComplete();
+		// ProcessRuntimeEventQueue is blocked on DapRequestAndRuntimeEventLock (which we hold) and would
+		// never complete if we waited on it here — that is the deadlock. Read and discard remaining events ourselves,
+		// then let the processor exit once the lock is released.
+		while (_runtimeEventChannel.Reader.TryRead(out _)) { }
+
 		if (_session is not SessionState.Debugging debugging)
 		{
 			// An attach that completes, or a remote debuggee that connects, from now on is ignored
-			if (_session is SessionState.Attaching or SessionState.WaitingForRemoteDebuggee) _session = SessionState.Ended.Instance;
+			_session = SessionState.Ended.Instance;
 			return;
 		}
 
@@ -776,16 +792,7 @@ public partial class ManagedDebugger
 		_exceptionBreakModes.Clear();
 		_initializedStaticTypes.Clear();
 		_suppressFinalizeFunction = null;
-		_variableManager.ClearAndTryDisposeHandleValues();
-		_frameReferenceManager.Clear();
-
-		// Unsubscribe from callbacks to avoid any further event dispatch
-		_callbacks.OnAnyEvent -= QueueEvent;
-		_runtimeEventChannel.Writer.Complete();
-		// ProcessRuntimeEventQueue is blocked on DapRequestAndRuntimeEventLock (which we hold) and would
-		// never complete if we waited on it here — that is the deadlock. Read and discard remaining events ourselves,
-		// then let the processor exit once the lock is released.
-		while (_runtimeEventChannel.Reader.TryRead(out _)) { }
+		ClearStopState(tryDisposeHandles: true);
 
 		// Detach from the process
 		if (OtherThreadsSuspended || _threadStatesChangedForEvaluation) debugging.Process.TrySetAllThreadsDebugState(CorDebugThreadState.THREAD_RUN, null!);

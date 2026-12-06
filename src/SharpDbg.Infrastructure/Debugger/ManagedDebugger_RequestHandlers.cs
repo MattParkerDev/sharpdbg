@@ -200,8 +200,7 @@ public partial class ManagedDebugger
 	{
 		Guard.Against.Null(CorProcess);
 		if (TryReportHeldStepStop()) return;
-		_variableManager.ClearAndDisposeHandleValues();
-		_frameReferenceManager.Clear();
+		ClearStopState();
 		RestoreThreadStatesAfterEvaluations();
 
 		CorProcess.Continue(false);

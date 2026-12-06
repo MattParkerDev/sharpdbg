@@ -789,10 +789,19 @@ public partial class ManagedDebugger
 			var message = await GetExceptionPropertyValue(exception, "Message");
 			var stackTrace = await GetExceptionPropertyValue(exception, "StackTrace");
 
-			var typeNameSpan = friendlyTypeName.AsSpan();
-			var lastDot = typeNameSpan.LastIndexOf('.');
+			var lastDot = -1;
+			var genericDepth = 0;
+			for (var i = 0; i < friendlyTypeName.Length; i++)
+			{
+				switch (friendlyTypeName[i])
+				{
+					case '<': genericDepth++; break;
+					case '>': genericDepth--; break;
+					case '.' when genericDepth is 0: lastDot = i; break;
+				}
+			}
 			var exceptionTypeNameNoNamespace = lastDot is not -1
-				? typeNameSpan[(lastDot + 1)..].ToString()
+				? friendlyTypeName[(lastDot + 1)..]
 				: friendlyTypeName;
 
 			// Each level nests the next, as ExceptionDetails is recursive. The depth limit guards against a chain made cyclic via reflection
@@ -819,7 +828,7 @@ public partial class ManagedDebugger
 				StackTrace = stackTrace,
 				InnerException = innerException,
 				FormattedDescription = $"**{friendlyTypeName}:** '{message}'",
-				HResult = int.Parse(hResult),
+				HResult = int.TryParse(hResult, out var parsedHResult) ? parsedHResult : 0,
 				Source = source
 			};
 		}

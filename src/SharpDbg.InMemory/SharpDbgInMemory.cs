@@ -55,6 +55,7 @@ public class InMemoryDebugAdapterDisposable(
 	{
 		GC.SuppressFinalize(this);
 		_debugAdapter.Connection.Stop();
+		_debugAdapter.DapAborted_ShutdownDebugger();
 		// Closing the write end of the adapter's input ends its reader thread
 		_stdInServer.Dispose();
 		_stdOutServer.Dispose();

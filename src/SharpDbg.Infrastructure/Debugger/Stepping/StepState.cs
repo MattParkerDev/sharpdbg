@@ -56,7 +56,7 @@ public closed record StepState
 	/// <summary>The method has yielded at the await: waiting for it to resume after the await, on any thread</summary>
 	/// <param name="AsyncId">A strong handle to the builder's ObjectIdForDebugger, which tells the stepping activation from other invocations of the method</param>
 	/// <param name="StopOffset">As <see cref="AwaitingYield.StopOffset"/></param>
-	public sealed record AwaitingResume(ICorDebugFunctionBreakpoint ResumeBreakpoint, int ThreadId, StepType StepType, ICorDebugHandleValue AsyncId, uint? StopOffset = null) : StepState;
+	public sealed record AwaitingResume(ICorDebugFunctionBreakpoint ResumeBreakpoint, StepType StepType, ICorDebugHandleValue AsyncId, uint? StopOffset = null) : StepState;
 
 	/// <summary>
 	/// The resume breakpoint is before GetResult; finish that call before reporting the step out on the caller's await line

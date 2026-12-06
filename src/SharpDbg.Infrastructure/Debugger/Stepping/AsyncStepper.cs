@@ -134,13 +134,13 @@ public partial class AsyncStepper
 	{
 		// Read before the eval below, which leaves the frame a zombie
 		var ilCode = frame.Function.ILCode;
-		// The async state machine's ID tells the stepping activation apart when it resumes on another thread
+		// The async state machine's ID tells the stepping activation apart from other invocations when it resumes
 		var asyncId = await GetAsyncIdReference(frame);
 		Guard.Against.Null(asyncId);
 
 		var resumeBreakpoint = ilCode.CreateBreakpoint((int)awaitingYield.ResumeOffset);
 		resumeBreakpoint.Activate(true);
-		return new StepState.AwaitingResume(resumeBreakpoint, awaitingYield.ThreadId, awaitingYield.StepType, asyncId, awaitingYield.StopOffset);
+		return new StepState.AwaitingResume(resumeBreakpoint, awaitingYield.StepType, asyncId, awaitingYield.StopOffset);
 	}
 
 	/// <summary>
@@ -148,13 +148,19 @@ public partial class AsyncStepper
 	/// </summary>
 	public async Task<bool> IsResumingSteppingActivation(ICorDebugThread thread, StepState.AwaitingResume awaitingResume)
 	{
-		if (thread.Id == awaitingResume.ThreadId) return true;
-
-		var currentAsyncId = await GetAsyncIdReference((ICorDebugILFrame)thread.ActiveFrame);
+		if (thread.ActiveFrame is not ICorDebugILFrame frame) return false;
+		var currentAsyncId = await GetAsyncIdReference(frame);
 		if (currentAsyncId is null) return false;
-		var currentAddress = currentAsyncId.Dereference().Address;
-		var steppingAddress = awaitingResume.AsyncId.Dereference().Address;
-		return currentAddress == steppingAddress || currentAddress == 0 || steppingAddress == 0;
+		try
+		{
+			var currentAddress = currentAsyncId.Dereference().Address;
+			var steppingAddress = awaitingResume.AsyncId.Dereference().Address;
+			return currentAddress == steppingAddress || currentAddress == 0 || steppingAddress == 0;
+		}
+		finally
+		{
+			currentAsyncId.TryDispose();
+		}
 	}
 
 	/// <summary>

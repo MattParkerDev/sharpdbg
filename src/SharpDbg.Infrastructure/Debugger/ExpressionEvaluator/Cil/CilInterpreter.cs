@@ -1667,11 +1667,13 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
 		});
 	}
 
-	private static CilValue Negate(CilValue value) => value.Value is float or double
-		? CilValue.FromPrimitive(-value.AsFloat())
-		: value.Value is long or ulong
-			? CilValue.FromPrimitive(-value.AsInt64())
-			: CilValue.FromPrimitive(-value.AsInt32());
+	private static CilValue Negate(CilValue value) => value.Value switch
+	{
+		float f => CilValue.FromPrimitive(-f),
+		double d => CilValue.FromPrimitive(-d),
+		long or ulong => CilValue.FromPrimitive(-value.AsInt64()),
+		_ => CilValue.FromPrimitive(-value.AsInt32())
+	};
 
 	private static bool Compare(OpCode op, CilValue left, CilValue right)
 	{

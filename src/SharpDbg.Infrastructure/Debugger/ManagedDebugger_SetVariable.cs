@@ -44,7 +44,13 @@ public partial class ManagedDebugger
 				throw new InvalidOperationException($"Variables in '{variablesReference.ReferenceKind}' cannot be set");
 		}
 
-		static string RequireIdentifier(string name) => SyntaxFacts.IsValidIdentifier(name) ? name : throw new InvalidOperationException($"'{name}' cannot be set");
+		static string RequireIdentifier(string name)
+		{
+			if (SyntaxFacts.IsValidIdentifier(name) is false) throw new InvalidOperationException($"'{name}' cannot be set");
+			return SyntaxFacts.GetKeywordKind(name) is not SyntaxKind.None || SyntaxFacts.GetContextualKeywordKind(name) is not SyntaxKind.None
+				? $"@{name}"
+				: name;
+		}
 		static string RequireArrayIndex(string name) => ArrayIndexName().IsMatch(name) ? name : throw new InvalidOperationException($"'{name}' cannot be set");
 	}
 

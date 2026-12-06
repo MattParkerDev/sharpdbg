@@ -203,6 +203,50 @@ public class FunctionBreakpointTests(ITestOutputHelper testOutputHelper)
 		var topFrame2 = stackTraceResponse2.StackFrames.Single();
 		topFrame2.ShouldBeAtSourceLocation("OverloadedMethodsClass.cs", 30, 30, 2, 3);
 	}
+
+	[Fact]
+	public async Task SharpDbgCli_SetFunctionBreakpoint_SharedWithSourceBreakpoint_StopsOnceAndClearingKeepsOtherActive()
+	{
+		var startSuspended = true;
+		var (debugProtocolHost, adapter, p2) = TestHelper.GetRunningDebugProtocolHost(testOutputHelper, startSuspended);
+		using var _ = adapter;
+		using var __ = new ProcessKiller(p2);
+		using var ___ = debugProtocolHost;
+
+		await debugProtocolHost
+			.WithInitializeRequest()
+			.WithAttachRequest(p2.Id)
+			.WaitForInitializedEvent();
+
+		var filePath = Path.JoinFromGitRoot("tests", "DebuggableConsoleApp", "MyClass.cs");
+		debugProtocolHost.WithBreakpointsRequest(filePath, [new SharpDbgBreakpointRequest(10)], out var sourceResponse);
+		var sourceBreakpointId = sourceResponse.Breakpoints.Single().Id!.Value;
+
+		var functionResponse = debugProtocolHost.SendRequestSync(new SetFunctionBreakpointsArguments { Breakpoints = [new FunctionBreakpoint { Name = "DebuggableConsoleApp.MyClass.MyMethod" }] });
+		var functionBreakpointId = functionResponse.Breakpoints.Single().Id!.Value;
+
+		debugProtocolHost
+			.WithConfigurationDoneRequest()
+			.WithOptionalResumeRuntime(p2.Id, startSuspended);
+
+		// Both share one CLR breakpoint and stop once with both IDs
+		var firstStop = await debugProtocolHost.WaitForStoppedEvent();
+		firstStop.HitBreakpointIds.Should().BeEquivalentTo([sourceBreakpointId, functionBreakpointId]);
+
+		// Clearing function breakpoints must not deactivate the shared CLR breakpoint
+		debugProtocolHost.SendRequestSync(new SetFunctionBreakpointsArguments { Breakpoints = [] });
+
+		var secondStop = await debugProtocolHost.WithContinueRequest().WaitForStoppedEvent();
+		secondStop.HitBreakpointIds.Should().BeEquivalentTo([sourceBreakpointId]);
+
+		// Re-adding the function breakpoint and clearing the source breakpoint keeps the function breakpoint active
+		var functionResponse2 = debugProtocolHost.SendRequestSync(new SetFunctionBreakpointsArguments { Breakpoints = [new FunctionBreakpoint { Name = "DebuggableConsoleApp.MyClass.MyMethod" }] });
+		var functionBreakpointId2 = functionResponse2.Breakpoints.Single().Id!.Value;
+		debugProtocolHost.WithBreakpointsRequest([], filePath);
+
+		var thirdStop = await debugProtocolHost.WithContinueRequest().WaitForStoppedEvent();
+		thirdStop.HitBreakpointIds.Should().BeEquivalentTo([functionBreakpointId2]);
+	}
 }
 
 file static class Extensions

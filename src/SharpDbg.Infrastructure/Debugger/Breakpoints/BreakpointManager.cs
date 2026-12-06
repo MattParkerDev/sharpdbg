@@ -147,17 +147,30 @@ public class BreakpointManager
 	}
 
 	/// <summary>
-	/// The ICorDebug breakpoint of a source breakpoint already bound to this location, if any
+	/// The ICorDebug breakpoint of a breakpoint already bound to this location, if any
 	/// </summary>
-	public ICorDebugFunctionBreakpoint? FindSourceCorBreakpointAt(CORDB_ADDRESS moduleBaseAddress, int methodToken, int ilOffset)
+	public ICorDebugFunctionBreakpoint? FindCorBreakpointAt(CORDB_ADDRESS moduleBaseAddress, int methodToken, int ilOffset)
 	{
 		lock (_lock)
 		{
-			return _breakpoints.Values
-				.Select(bp => bp.Binding)
-				.OfType<BreakpointBinding.SourceBound>()
-				.FirstOrDefault(bound => bound.ModuleBaseAddress == moduleBaseAddress && bound.Resolved.MethodToken == methodToken && bound.Resolved.ILOffset == ilOffset)
-				?.CorBreakpoint;
+			foreach (var bp in _breakpoints.Values)
+			{
+				switch (bp.Binding)
+				{
+					case BreakpointBinding.SourceBound bound when bound.ModuleBaseAddress == moduleBaseAddress && bound.Resolved.MethodToken == methodToken && bound.Resolved.ILOffset == ilOffset:
+						return bound.CorBreakpoint;
+					case BreakpointBinding.FunctionBound bound:
+						foreach (var binding in bound.Bindings)
+						{
+							if (binding.ModuleBaseAddress == moduleBaseAddress && binding.MethodToken == methodToken && binding.Source.ILOffset == ilOffset)
+							{
+								return binding.CorBreakpoint;
+							}
+						}
+						break;
+				}
+			}
+			return null;
 		}
 	}
 

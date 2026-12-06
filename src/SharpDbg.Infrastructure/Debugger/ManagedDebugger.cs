@@ -582,7 +582,7 @@ public partial class ManagedDebugger
 			// Create a breakpoint at the resolved IL offset. Breakpoints at the same location share one runtime breakpoint, so that
 			// they are handled together and stop once
 			var corBreakpoint = TryGetEntryBreakpoint(targetModule.BaseAddress, resolved.MethodToken, resolved.ILOffset)
-				?? _breakpointManager.FindSourceCorBreakpointAt(targetModule.BaseAddress, resolved.MethodToken, resolved.ILOffset)
+				?? _breakpointManager.FindCorBreakpointAt(targetModule.BaseAddress, resolved.MethodToken, resolved.ILOffset)
 				?? ilCode.CreateBreakpoint(resolved.ILOffset);
 			if (corBreakpoint != EntryCorBreakpoint) corBreakpoint.Activate(true);
 
@@ -651,6 +651,7 @@ public partial class ManagedDebugger
 				}
 				var corFunction = module.Module.GetFunctionFromToken(resolved.MethodToken);
 				var corBreakpoint = TryGetEntryBreakpoint(module.BaseAddress, resolved.MethodToken, resolved.Source.ILOffset)
+					?? _breakpointManager.FindCorBreakpointAt(module.BaseAddress, resolved.MethodToken, resolved.Source.ILOffset)
 					?? corFunction.ILCode.CreateBreakpoint(resolved.Source.ILOffset);
 				if (corBreakpoint != EntryCorBreakpoint) corBreakpoint.Activate(true);
 				bp.Binding = new BreakpointBinding.FunctionBound(bindings.Add(new FunctionBreakpointBinding(corBreakpoint, module.BaseAddress, resolved.MethodToken, resolved.Source)));

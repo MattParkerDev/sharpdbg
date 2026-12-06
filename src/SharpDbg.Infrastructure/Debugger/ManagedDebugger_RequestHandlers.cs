@@ -301,15 +301,12 @@ public partial class ManagedDebugger
 
 	public List<FunctionBreakpoint> SetFunctionBreakpoints(SharpDbgFunctionBreakpointRequest[] breakpoints)
 	{
-		foreach (var bp in _breakpointManager.GetFunctionBreakpoints())
-		{
-			foreach (var corBreakpoint in bp.CorBreakpoints)
-			{
-				try { corBreakpoint.Activate(false); }
-				catch (Exception ex) { _logger?.Invoke($"Error deactivating function breakpoint: {ex.Message}"); }
-			}
-		}
+		var existingCorBreakpoints = _breakpointManager.GetFunctionBreakpoints().SelectMany(bp => bp.CorBreakpoints).Distinct().ToList();
 		_breakpointManager.ClearFunctionBreakpoints();
+		foreach (var corBreakpoint in existingCorBreakpoints)
+		{
+			DeactivateIfUnused(corBreakpoint);
+		}
 
 		var result = new List<FunctionBreakpoint>();
 		foreach (var request in breakpoints)

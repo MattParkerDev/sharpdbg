@@ -57,7 +57,7 @@ public partial class ManagedDebugger
 	private readonly RuntimeAsyncDispatchers _runtimeAsyncDispatchers;
 	private CilExpressionEvaluator _expressionEvaluator = null!;
 
-	public event Action<int, string>? OnStopped;
+	public event Action<int, string, List<int>?>? OnStopped;
 	// ThreadId, FilePath, Line, Column, Reason, HitBreakpointIds, DecompiledSourceInfo
 	public event Action<int, string, int, int, string, List<int>?>? OnStopped2;
 	// ThreadId, AllThreadsContinued
@@ -365,7 +365,7 @@ public partial class ManagedDebugger
 		_heldStepStop = null;
 		_run = new RunState.Stopped(threadId, reason);
 		if (location is var (filePath, line, column)) OnStopped2?.Invoke(threadId, filePath, line, column, reason, hitBreakpointIds);
-		else OnStopped?.Invoke(threadId, reason);
+		else OnStopped?.Invoke(threadId, reason, hitBreakpointIds);
 	}
 
 	/// <summary>
@@ -374,7 +374,7 @@ public partial class ManagedDebugger
 	private void ReportStopAtActiveFrame(ICorDebugThread thread, string reason, List<int>? hitBreakpointIds = null)
 	{
 		var sourceInfo = GetSourceInfoAtFrame(thread.ActiveFrame, _justMyCode is false);
-		ReportStop(thread.Id, reason, sourceInfo is { } source ? (source.FilePath, source.StartLine, source.StartColumn) : null, sourceInfo is null ? null : hitBreakpointIds);
+		ReportStop(thread.Id, reason, sourceInfo is { } source ? (source.FilePath, source.StartLine, source.StartColumn) : null, hitBreakpointIds);
 	}
 
 	private void ClearStopState(bool tryDisposeHandles = false)

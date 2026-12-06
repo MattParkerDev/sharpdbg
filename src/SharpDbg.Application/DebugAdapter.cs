@@ -163,13 +163,14 @@ public class DebugAdapter : IDapRequestHandler
 
 	private void SubscribeToDebuggerEvents()
 	{
-		_debugger.OnStopped += (threadId, reason) =>
+		_debugger.OnStopped += (threadId, reason, hitBreakpointIds) =>
 		{
 			SendStoppedEvent(new StoppedEvent
 			{
 				Reason = ConvertStopReason(reason),
 				ThreadId = threadId,
-				AllThreadsStopped = true
+				AllThreadsStopped = true,
+				HitBreakpointIds = hitBreakpointIds
 			});
 		};
 

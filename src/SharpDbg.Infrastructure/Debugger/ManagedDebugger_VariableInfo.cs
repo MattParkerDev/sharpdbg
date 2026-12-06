@@ -584,7 +584,8 @@ public partial class ManagedDebugger
 					// For instance properties, pass the object; for static, pass nothing
 					ICorDebugValue[] corDebugValues = receiver is null ? [] : [receiver];
 
-					returnValue = await eval.CallParameterizedFunctionAsync(ProcessRuntimeEventsUntilEvalEvent, EvalStatus, getMethod, typeParameterTypes.Length, typeParameterTypes, corDebugValues.Length, corDebugValues);
+					// Return thrown exceptions as values so the user can inspect them as the property's value
+					returnValue = await eval.CallParameterizedFunctionAsync(ProcessRuntimeEventsUntilEvalEvent, EvalStatus, getMethod, typeParameterTypes.Length, typeParameterTypes, corDebugValues.Length, corDebugValues, throwOnException: false);
 				}
 
 				if (returnValue is null) return;

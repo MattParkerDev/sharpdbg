@@ -41,13 +41,11 @@ public partial class ManagedDebugger
 
 	private static string GetFlagsEnumValue(IMetaDataImport metaDataImport, mdTypeDef enumTypeDef, string valueAsString)
 	{
-		if (!ulong.TryParse(valueAsString, out var enumValue))
+		if (!TryParseEnumValue(valueAsString, out var enumValue))
 			return valueAsString;
 
-		ulong remaining = enumValue;
-
 		// value -> name, ordered by value (ascending)
-		var flags = new SortedDictionary<ulong, string>();
+		var definedFlags = new SortedList<ulong, string>();
 
 		foreach (var field in metaDataImport.EnumFields(enumTypeDef))
 		{
@@ -57,28 +55,92 @@ public partial class ManagedDebugger
 			if ((fieldProps.pdwAttr & requiredAttributesForEnumOption) != requiredAttributesForEnumOption) continue;
 
 			var fieldValueObj = GetLiteralValue(fieldProps.ppValue, fieldProps.pdwCPlusTypeFlag, fieldProps.pcchValue);
-
-			ulong fieldValue = Convert.ToUInt64(fieldValueObj);
+			if (!TryConvertEnumLiteralToUInt64(fieldValueObj, out var fieldValue)) continue;
 
 			// Zero flag is excluded from OR expressions
 			if (fieldValue is 0) continue;
 
-			// Exact match already handled earlier
+			definedFlags.TryAdd(fieldValue, fieldProps.szField);
+		}
+
+		ulong remaining = enumValue;
+		var matchedFlags = new List<string>();
+
+		// Decompose in descending value order so composite flags are matched before individual bits
+		for (var i = definedFlags.Count - 1; i >= 0; i--)
+		{
+			var fieldValue = definedFlags.Keys[i];
 			if ((fieldValue & remaining) == fieldValue)
 			{
-				flags[fieldValue] = fieldProps.szField;
+				matchedFlags.Add(definedFlags.Values[i]);
 				remaining &= ~fieldValue;
+				if (remaining == 0) break;
 			}
 		}
 
 		// Only return flags if we fully decomposed the value
-		if (flags.Count > 0 && remaining == 0)
+		if (matchedFlags.Count > 0 && remaining == 0)
 		{
-			return string.Join(" | ", flags.Values);
+			matchedFlags.Reverse();
+			return string.Join(" | ", matchedFlags);
 		}
 
 		// Fallback: numeric value
-		return enumValue.ToString();
+		return valueAsString;
+	}
+
+	private static bool TryParseEnumValue(string valueAsString, out ulong value)
+	{
+		if (ulong.TryParse(valueAsString, out value))
+			return true;
+
+		if (long.TryParse(valueAsString, out var signedValue))
+		{
+			value = unchecked((ulong)signedValue);
+			return true;
+		}
+
+		return false;
+	}
+
+	private static bool TryConvertEnumLiteralToUInt64(object? fieldValueObj, out ulong value)
+	{
+		switch (fieldValueObj)
+		{
+			case sbyte v:
+				value = unchecked((ulong)v);
+				return true;
+			case byte v:
+				value = v;
+				return true;
+			case short v:
+				value = unchecked((ulong)v);
+				return true;
+			case ushort v:
+				value = v;
+				return true;
+			case int v:
+				value = unchecked((ulong)v);
+				return true;
+			case uint v:
+				value = v;
+				return true;
+			case long v:
+				value = unchecked((ulong)v);
+				return true;
+			case ulong v:
+				value = v;
+				return true;
+			case char v:
+				value = v;
+				return true;
+			case bool v:
+				value = v ? 1UL : 0UL;
+				return true;
+			default:
+				value = 0;
+				return false;
+		}
 	}
 
 	// All of the below is for const fields

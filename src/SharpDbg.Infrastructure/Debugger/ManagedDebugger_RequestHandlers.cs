@@ -374,7 +374,7 @@ public partial class ManagedDebugger
 
 		try
 		{
-			var endFrame = levels is null ? long.MaxValue : (long)startFrame + levels.Value;
+			var endFrame = levels is null or 0 ? long.MaxValue : (long)startFrame + levels.Value;
 			var index = 0;
 
 			// Physical frames come first and are enumerated lazily, so a request for the topmost frames does not

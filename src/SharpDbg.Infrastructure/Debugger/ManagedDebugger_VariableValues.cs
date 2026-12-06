@@ -55,13 +55,18 @@ public partial class ManagedDebugger
 		else if (formatKind is CorDebugValueFormatKind.ToString)
 		{
 			// Fast path to avoid EE, which is far slower
-			var toStringFunction = FindMethodOnType(valueToFormat.ExactType, "ToString", [], false, false) ?? throw new InvalidOperationException($"Could not find ToString on {friendlyTypeName}");
+			var (toStringFunction, declaringType) = FindMethodOnType(valueToFormat.ExactType, "ToString", [], false, false) ?? throw new InvalidOperationException($"Could not find ToString on {friendlyTypeName}");
 			var thread = GetThread(threadId);
-			var typeParameters = valueToFormat.ExactType.TypeParameters;
+			var typeParameters = declaringType?.TypeParameters ?? [];
 			var result = await thread.CreateEval().CallParameterizedFunctionAsync(ProcessRuntimeEventsUntilEvalEvent, EvalStatus, toStringFunction, typeParameters.Length, typeParameters, 1, [valueToFormat], throwOnException: true) ?? throw new InvalidOperationException($"ToString returned no value for {friendlyTypeName}");
 			try
 			{
-				value = (result.UnwrapDebugValue() as ICorDebugStringValue)?.String ?? throw new InvalidOperationException($"ToString returned a non-string value for {friendlyTypeName}");
+				value = result.UnwrapDebugValue() switch
+				{
+					ICorDebugStringValue stringValue => stringValue.String,
+					ICorDebugReferenceValue { IsNull: true } => $"{{{friendlyTypeName}}}",
+					_ => throw new InvalidOperationException($"ToString returned a non-string value for {friendlyTypeName}")
+				};
 			}
 			finally
 			{

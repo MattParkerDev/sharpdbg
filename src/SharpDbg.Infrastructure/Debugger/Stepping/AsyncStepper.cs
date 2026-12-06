@@ -196,7 +196,7 @@ public partial class AsyncStepper
 			var boolValue = eval.NewBooleanValue(true);
 
 			// Declared on the non-generic System.Threading.Tasks.Task, found through the box's base types
-			var function = _debugger.FindMethodOnType(taskObject.ExactType, "SetNotificationForWaitCompletion", [boolValue], false, false);
+			var function = _debugger.FindMethodOnType(taskObject.ExactType, "SetNotificationForWaitCompletion", [boolValue], false, false)?.Function;
 			Guard.Against.Null(function);
 
 			// result should be null, as SetNotificationForWaitCompletion returns void

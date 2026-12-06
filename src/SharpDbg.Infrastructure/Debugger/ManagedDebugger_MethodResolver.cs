@@ -7,7 +7,8 @@ namespace SharpDbg.Infrastructure.Debugger;
 
 public partial class ManagedDebugger
 {
-	internal ICorDebugFunction? FindMethodOnType(
+	/// <c>DeclaringType</c> is null if an extension method is matched.
+	internal (ICorDebugFunction Function, ICorDebugType? DeclaringType)? FindMethodOnType(
 		ICorDebugType type,
 		string methodName,
 		ICorDebugValue[] args,
@@ -25,7 +26,7 @@ public partial class ManagedDebugger
 			if ((searchStatic && !isStatic) || (!searchStatic && isStatic && !idsEmpty)) continue;
 
 			var method = module.GetFunctionFromToken(methodToken);
-			if (IsMethodParameterMatch(method, args)) return method;
+			if (IsMethodParameterMatch(method, args)) return (method, type);
 		}
 
 		var baseType = type.Base;
@@ -36,9 +37,9 @@ public partial class ManagedDebugger
 		}
 
 		// Extension methods are declared on static classes, not the receiver type, so only look them up once instance member search has failed.
-		if (searchStatic is false)
+		if (searchStatic is false && FindExtensionMethod(type, methodName, args) is { } extensionMethod)
 		{
-			return FindExtensionMethod(type, methodName, args);
+			return (extensionMethod, null);
 		}
 
 		return null;

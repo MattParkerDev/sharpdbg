@@ -8,8 +8,8 @@ namespace SharpDbg.Infrastructure.Debugger.Breakpoints;
 public class BreakpointManager
 {
 	private int _nextBreakpointId = 1;
-	private readonly Dictionary<int, BreakpointInfo> _breakpoints = new();
-	private readonly Dictionary<string, List<int>> _breakpointsByFile = new();
+	private readonly Dictionary<int, BreakpointInfo> _breakpoints = [];
+	private readonly Dictionary<string, List<int>> _breakpointsByFile = [with(OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase)];
 	private readonly Lock _lock = new();
 
 	/// <summary>

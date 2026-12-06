@@ -6,6 +6,7 @@ namespace SharpDbg.Cli;
 
 internal static class Program
 {
+	private static readonly Lock _logLock = new();
 	private static StreamWriter? _logWriter;
 
 	public static int Main(string[] args)
@@ -44,6 +45,7 @@ internal static class Program
 		{
 			Console.Error.WriteLine($"Unsupported interpreter: {interpreter}");
 			Console.Error.WriteLine("Currently only --interpreter=vscode is supported");
+			CloseLog();
 			return 1;
 		}
 
@@ -63,7 +65,7 @@ internal static class Program
 			var outputStream = Console.OpenStandardOutput();
 
 			// Create the debug adapter
-			var adapter = new DebugAdapter(Log);
+			var adapter = new DebugAdapter(_logWriter is not null ? Log : null);
 
 			// Initialize the protocol connection
 			adapter.Initialize(inputStream, outputStream);
@@ -101,9 +103,7 @@ internal static class Program
 
 			var exitCode = protocolError is not null ? 1 : 0;
 			Log($"Exiting with code {exitCode}");
-			_logWriter?.Flush();
-			_logWriter?.Dispose();
-			_logWriter = null;
+			CloseLog();
 
 			// The protocol reader thread may be blocked reading stdin - exit explicitly rather than waiting for it.
 			Environment.Exit(exitCode);
@@ -118,15 +118,28 @@ internal static class Program
 		}
 		finally
 		{
-			_logWriter?.Dispose();
+			CloseLog();
 		}
 	}
 
 	private static void Log(string message)
 	{
-		if (_logWriter is not null)
+		lock (_logLock)
 		{
-			_logWriter.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}");
+			if (_logWriter is not null)
+			{
+				_logWriter.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}");
+			}
+		}
+	}
+
+	private static void CloseLog()
+	{
+		lock (_logLock)
+		{
+			_logWriter?.Flush();
+			_logWriter?.Dispose();
+			_logWriter = null;
 		}
 	}
 }

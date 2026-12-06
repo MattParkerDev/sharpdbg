@@ -1,5 +1,4 @@
 using System.Reflection.Metadata;
-using System.Reflection.Metadata.Ecma335;
 
 namespace SharpDbg.Infrastructure.Debugger;
 
@@ -10,8 +9,7 @@ public partial class ModuleMetadataReader
 	int Token,
 	SequencePoint FirstSp,      // smallest End where EndLine >= line (next-line snapping)
 	SequencePoint LastSp,       // largest End where EndLine >= line
-	SequencePoint? CoveringSp,  // latest Start where the requested source position is covered
-	string DocPath)
+	SequencePoint? CoveringSp)  // latest Start where the requested source position is covered
 	{
 		public bool CoversLine => CoveringSp.HasValue;
 	}
@@ -50,22 +48,21 @@ public partial class ModuleMetadataReader
 	{
 		var reader = _pdbMetadataReader;
 		if (reader is null) return null;
-		var documentHandle = document.Handle;
+		if (GetSequencePointsByDocument(reader).TryGetValue(document.Handle, out var sequencePoints) is false) return null;
 
-		var candidates = reader.MethodDebugInformation
-			.Select(h => CollectCandidate(h, documentHandle, line, column))
-			.OfType<MethodCandidate>()
-			.ToList();
+		var candidates = CollectCandidates(sequencePoints, line, column);
+		if (candidates.Count == 0) return null;
 
+		var docPath = reader.GetString(reader.GetDocument(document.Handle).Name);
 		var covering = candidates.Where(c => c.CoversLine).ToList();
 
 		if (covering.Count == 0)
 			return candidates
 				.OrderBy(c => c.FirstSp.Start())
-				.Select(c => NewResolvedBreakpoint(c.Token, c.FirstSp, c.DocPath))
+				.Select(c => NewResolvedBreakpoint(c.Token, c.FirstSp, docPath))
 				.FirstOrDefault();
 
-		if (covering.Count == 1) return NewResolvedBreakpoint(covering[0].Token, covering[0].CoveringSp!.Value, covering[0].DocPath);
+		if (covering.Count == 1) return NewResolvedBreakpoint(covering[0].Token, covering[0].CoveringSp!.Value, docPath);
 
 		// Keep only the candidates whose covering SP starts latest — i.e. whose SP most
 		// specifically matches the target line from above or at.  This naturally picks the
@@ -75,7 +72,7 @@ public partial class ModuleMetadataReader
 		var maxCoverStart = covering.Max(c => c.CoveringSp!.Value.Start());
 		var primary = covering.Where(c => c.CoveringSp!.Value.Start() == maxCoverStart).ToList();
 
-		if (primary.Count == 1) return NewResolvedBreakpoint(primary[0].Token, primary[0].CoveringSp!.Value, primary[0].DocPath);
+		if (primary.Count == 1) return NewResolvedBreakpoint(primary[0].Token, primary[0].CoveringSp!.Value, docPath);
 
 		// https://github.com/Samsung/netcoredbg/blob/8b8b22200fecdb1aec5f47af63215462d8c79a4b/src/managed/SymbolReader.cs#L801-L817
 
@@ -89,43 +86,45 @@ public partial class ModuleMetadataReader
 		// Case 1: lambda range fully inside outer's first SP → BP is on the call-site line
 		if (nested.FirstSp.Start() > outer.FirstSp.Start() &&
 			nested.LastSp.End() < outer.FirstSp.End())
-			return NewResolvedBreakpoint(outer.Token, outer.CoveringSp!.Value, outer.DocPath);
+			return NewResolvedBreakpoint(outer.Token, outer.CoveringSp!.Value, docPath);
 
 		// Case 2: outer's first SP ends after nested's -> BP is closer to the lambda body
 		if (outer.FirstSp.End() > nested.FirstSp.End())
-			return NewResolvedBreakpoint(nested.Token, nested.CoveringSp!.Value, nested.DocPath);
+			return NewResolvedBreakpoint(nested.Token, nested.CoveringSp!.Value, docPath);
 
-		return NewResolvedBreakpoint(outer.Token, outer.CoveringSp!.Value, outer.DocPath);
+		return NewResolvedBreakpoint(outer.Token, outer.CoveringSp!.Value, docPath);
 	}
 
-	private MethodCandidate? CollectCandidate(MethodDebugInformationHandle handle, DocumentHandle docHandle, int line, int? column)
+	private static List<MethodCandidate> CollectCandidates(List<(int MethodToken, SequencePoint SequencePoint)> sequencePoints, int line, int? column)
 	{
-		var reader = _pdbMetadataReader ?? throw new InvalidOperationException("No symbols are loaded.");
-		var info = reader.GetMethodDebugInformation(handle);
-		if (info.SequencePointsBlob.IsNil) return null;
+		var candidates = new List<MethodCandidate>();
+		int currentToken = 0;
+		SequencePoint? firstSp = null;
+		SequencePoint? lastSp = null;
+		SequencePoint? coveringSp = null;
 
-		SequencePoint? firstSP = null;
-		SequencePoint? lastSP = null;
-		SequencePoint? coveringSP = null;
-		string? docPath = null;
-
-		foreach (var sp in info.GetSequencePoints())
+		foreach (var (token, sp) in sequencePoints)
 		{
-			if (sp.IsHidden) continue;
-			var spDoc = sp.Document.IsNil ? info.Document : sp.Document;
-			if (spDoc != docHandle || sp.IsBeforeRequestedPosition(line, column)) continue;
+			if (token != currentToken)
+			{
+				if (firstSp is not null) candidates.Add(new MethodCandidate(currentToken, firstSp.Value, lastSp!.Value, coveringSp));
+				currentToken = token;
+				firstSp = null;
+				lastSp = null;
+				coveringSp = null;
+			}
 
-			docPath ??= reader.GetString(reader.GetDocument(spDoc).Name);
+			if (sp.IsBeforeRequestedPosition(line, column)) continue;
 
-			if (firstSP is null || sp.End() < firstSP.Value.End()) firstSP = sp;
-			if (lastSP is null || sp.End() > lastSP.Value.End()) lastSP = sp;
+			if (firstSp is null || sp.End() < firstSp.Value.End()) firstSp = sp;
+			if (lastSp is null || sp.End() > lastSp.Value.End()) lastSp = sp;
 
-			if (sp.CoversRequestedPosition(line, column) && sp.ShouldReplaceCoveringSequencePoint(coveringSP, column))
-				coveringSP = sp;
+			if (sp.CoversRequestedPosition(line, column) && sp.ShouldReplaceCoveringSequencePoint(coveringSp, column))
+				coveringSp = sp;
 		}
 
-		if (firstSP is null) return null;
-		return new MethodCandidate(MetadataTokens.GetToken(handle.ToDefinitionHandle()), firstSP.Value, lastSP!.Value, coveringSP, docPath!);
+		if (firstSp is not null) candidates.Add(new MethodCandidate(currentToken, firstSp.Value, lastSp!.Value, coveringSp));
+		return candidates;
 	}
 	private static ResolvedBreakpoint NewResolvedBreakpoint(int token, SequencePoint sp, string docPath) =>
 		new(token, sp.Offset, sp.StartLine, sp.EndLine, sp.StartColumn, sp.EndColumn, docPath);

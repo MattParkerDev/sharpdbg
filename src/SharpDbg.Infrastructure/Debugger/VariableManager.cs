@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using ICorDebugSharp;
 
 namespace SharpDbg.Infrastructure.Debugger;
@@ -91,10 +92,32 @@ public class VariableManager
 			// Distinct because if an ICorDebugHandleValue (result of property or eval) has static members, we store the same ICorDebugHandleValue as a 'Static Members' alias variable.
 			// Meaning that without distinct, we would attempt to dispose the same ICorDebugHandleValue twice.
 			var handleReferences = _references.Values.SelectMany(GetHandleValues).Concat(_retainedHandles).Distinct().ToList();
-			handleReferences.ForEach(h => h.Dispose());
 			_references.Clear();
 			_retainedHandles.Clear();
 			_nextReference = 1;
+
+			List<Exception>? exceptions = null;
+			foreach (var handle in handleReferences)
+			{
+				try
+				{
+					handle.Dispose();
+				}
+				catch (Exception ex)
+				{
+					exceptions ??= [];
+					exceptions.Add(ex);
+				}
+			}
+
+			if (exceptions is [var single])
+			{
+				ExceptionDispatchInfo.Capture(single).Throw();
+			}
+			else if (exceptions is { Count: > 1 })
+			{
+				throw new AggregateException(exceptions);
+			}
 		}
 	}
 

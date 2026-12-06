@@ -621,7 +621,8 @@ public sealed class DapConnection : IDisposable
 				var separator = line.IndexOf(':');
 				if (separator < 0) continue;
 				if (line.AsSpan(0, separator).Trim().Equals("Content-Length", StringComparison.OrdinalIgnoreCase)
-					&& int.TryParse(line.AsSpan(separator + 1).Trim(), out var length))
+					&& int.TryParse(line.AsSpan(separator + 1).Trim(), out var length)
+					&& length >= 0)
 				{
 					return length;
 				}

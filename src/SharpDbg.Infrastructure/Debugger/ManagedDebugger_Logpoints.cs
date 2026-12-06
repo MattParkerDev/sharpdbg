@@ -101,7 +101,7 @@ public partial class ManagedDebugger
 				"$TID" => corThread.Id.ToString(),
 				"$TNAME" => corThread.GetThreadNameOrNull() ?? "<No Thread Name>",
 				"$PID" => CorProcess!.Id.ToString(),
-				"$PNAME" => _debuggeeProcessPath ??= System.Diagnostics.Process.GetProcessById(CorProcess!.Id).MainModule?.FileName ?? "<Unknown>",
+				"$PNAME" => _debuggeeProcessPath ??= GetDebuggeeProcessPath(),
 				"$FILEPOS" => breakpoint switch
 				{
 					SourceBreakpoint source => $"{source.FilePath}:{source.Line}",
@@ -125,5 +125,11 @@ public partial class ManagedDebugger
 		var module = _modules[function.Module.BaseAddress];
 		var kickoffMethodToken = module.MetadataReader.GetStateMachineKickoffMethodToken(function.Token);
 		return GetMethodFormattedName(module, kickoffMethodToken ?? function.Token, frame.TypeParameters, style);
+	}
+
+	private string GetDebuggeeProcessPath()
+	{
+		using var process = System.Diagnostics.Process.GetProcessById(CorProcess!.Id);
+		return process.MainModule?.FileName ?? "<Unknown>";
 	}
 }

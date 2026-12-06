@@ -307,7 +307,7 @@ public class DebugAdapter : IDapRequestHandler
 		};
 		_debugger.SendRunInTerminalRequest += launchInfo =>
 		{
-			var programForTitle = launchInfo.Program is "dotnet" ? launchInfo.Arguments[0] : launchInfo.Program;
+			var programForTitle = launchInfo is { Program: "dotnet", Arguments: [var firstArg, ..] } ? firstArg : launchInfo.Program;
 			var runInTerminalArguments = new RunInTerminalArguments
 			{
 				Kind = launchInfo.LaunchRequestConsoleType switch

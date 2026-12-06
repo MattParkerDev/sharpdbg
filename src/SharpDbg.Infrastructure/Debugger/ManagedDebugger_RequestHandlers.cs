@@ -64,32 +64,51 @@ public partial class ManagedDebugger
 		var process = Process.Start(processStartInfo);
 		if (process is null) throw new InvalidOperationException("Process start failed");
 
-		process.OutputDataReceived += (_, e) =>
+		try
 		{
-			if (e.Data is not null) InvokeOnOutputWithTryCatch(e.Data + Environment.NewLine, isError: false);
-		};
-		process.ErrorDataReceived += (_, e) =>
-		{
-			if (e.Data is not null) InvokeOnOutputWithTryCatch(e.Data + Environment.NewLine, isError: true);
-		};
-		process.BeginOutputReadLine();
-		process.BeginErrorReadLine();
+			process.OutputDataReceived += (_, e) =>
+			{
+				if (e.Data is not null) InvokeOnOutputWithTryCatch(e.Data + Environment.NewLine, isError: false);
+			};
+			process.ErrorDataReceived += (_, e) =>
+			{
+				if (e.Data is not null) InvokeOnOutputWithTryCatch(e.Data + Environment.NewLine, isError: true);
+			};
+			process.BeginOutputReadLine();
+			process.BeginErrorReadLine();
 
-		var processId = process.Id;
+			var processId = process.Id;
 
-		_logger?.Invoke($"Process created suspended with PID: {processId}");
+			_logger?.Invoke($"Process created suspended with PID: {processId}");
 
-		// Register before resuming the diagnostic port suspension, so dbgshim is listening when the runtime reaches its startup notification.
-		// dbgshim then holds the runtime there until the registration is continued or disposed, so attach before user code runs
-		using (var registration = DbgShim.RegisterForRuntimeStartup(checked((uint)processId)))
-		{
-			await DiagnosticClientHelper.DiagnosticClientResumeRuntime(processId);
-			var corDebug = await registration.WaitForCorDebug();
-			AttachToProcess(corDebug, processId, process);
-			registration.ContinueStartup();
+			// Register before resuming the diagnostic port suspension, so dbgshim is listening when the runtime reaches its startup notification.
+			// dbgshim then holds the runtime there until the registration is continued or disposed, so attach before user code runs
+			using (var registration = DbgShim.RegisterForRuntimeStartup(checked((uint)processId)))
+			{
+				await DiagnosticClientHelper.DiagnosticClientResumeRuntime(processId);
+				var corDebug = await registration.WaitForCorDebug();
+				AttachToProcess(corDebug, processId, process);
+				registration.ContinueStartup();
+			}
+			OnProcessStarted?.Invoke(processId, launchInfo.Program);
+			return;
 		}
-		OnProcessStarted?.Invoke(processId, launchInfo.Program);
-		return;
+		catch when (_session is not SessionState.Debugging { DebuggeeProcess: var debuggee } || !ReferenceEquals(debuggee, process))
+		{
+			try
+			{
+				if (!process.HasExited) process.Kill(entireProcessTree: true);
+			}
+			catch (Exception ex)
+			{
+				_logger?.Invoke($"Failed to kill launched process after startup failure: {ex.Message}");
+			}
+			finally
+			{
+				process.Dispose();
+			}
+			throw;
+		}
 
 		// The DataReceived callbacks run on background threads - a throwing subscriber (e.g. a disposed protocol layer) must not crash the adapter
 		void InvokeOnOutputWithTryCatch(string output, bool isError)

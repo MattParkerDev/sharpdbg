@@ -21,6 +21,7 @@ public partial class ManagedDebugger
 	{
 		var step = _step;
 		_step = StepState.Idle.Instance;
+		_deferredBreakpointHits.Clear();
 		step.CorStepper?.TryDeactivate();
 		if (step.CorBreakpoint is { } corBreakpoint) DeactivateIfUnused(corBreakpoint);
 		if (step is StepState.AwaitingResume { AsyncId: var asyncId })

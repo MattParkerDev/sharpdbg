@@ -408,7 +408,7 @@ public partial class ManagedDebugger
 
 		// Handle members on base types recursively
 		if (GetBaseTypeWithMembers(corDebugType) is not { } baseType) return hasStaticMembers;
-		return hasStaticMembers | await AddMembers(corDebugValue, baseType, threadId, stackDepth, result);
+		return hasStaticMembers | await AddMembers(corDebugValue, baseType, threadId, stackDepth, result, includeNonPublicMembers);
 	}
 
 	private static ICorDebugType? GetBaseTypeWithMembers(ICorDebugType corDebugType)

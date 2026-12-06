@@ -234,10 +234,7 @@ public partial class ManagedDebugger
 		}
 		catch (Exception ex)
 		{
-			_session = SessionState.Ended.Instance;
-			_logger?.Invoke($"Error attaching to process {processId}: {ex}");
-			OnOutput?.Invoke($"Attach to process {processId} failed: {ex.Message}\n", true);
-			OnTerminated?.Invoke();
+			FailAttach(processId, ex);
 			return;
 		}
 		// FinishAttach takes DapRequestAndRuntimeEventLock once attaching via dbgshim is complete. AsyncLock stores its re-entrant lock
@@ -272,8 +269,20 @@ public partial class ManagedDebugger
 		}
 		catch (Exception ex)
 		{
-			_logger?.Invoke($"Error attaching to process {processId}: {ex}");
+			using (await DapRequestAndRuntimeEventLock.LockAsync())
+			{
+				if (_session is SessionState.Attaching) FailAttach(processId, ex);
+				else _logger?.Invoke($"Error attaching to process {processId}: {ex}");
+			}
 		}
+	}
+
+	private void FailAttach(int processId, Exception ex)
+	{
+		_session = SessionState.Ended.Instance;
+		_logger?.Invoke($"Error attaching to process {processId}: {ex}");
+		OnOutput?.Invoke($"Attach to process {processId} failed: {ex.Message}\n", true);
+		OnTerminated?.Invoke();
 	}
 
 	/// <param name="debuggeeProcess">The process when the debugger started it</param>

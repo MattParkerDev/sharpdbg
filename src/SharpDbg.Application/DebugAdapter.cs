@@ -185,8 +185,8 @@ public class DebugAdapter : IDapRequestHandler
 				AdditionalProperties = new JsonObject
 				{
 					["source"] = new JsonObject { ["path"] = filePath },
-					["line"] = line,
-					["column"] = column
+					["line"] = ConvertDebuggerLineToClient(line),
+					["column"] = ConvertDebuggerColumnToClient(column)
 				}
 			});
 		};
@@ -599,9 +599,9 @@ public class DebugAdapter : IDapRequestHandler
 		{
 			Id = frame.Id,
 			Name = frame.Name,
-			Line = ConvertDebuggerLineToClient(frame.Line),
+			Line = frame.Line > 0 ? ConvertDebuggerLineToClient(frame.Line) : 0,
 			EndLine = frame.EndLine is int endLine ? ConvertDebuggerLineToClient(endLine) : null,
-			Column = ConvertDebuggerColumnToClient(frame.Column),
+			Column = frame.Column > 0 ? ConvertDebuggerColumnToClient(frame.Column) : 0,
 			EndColumn = frame.EndColumn is int endColumn ? ConvertDebuggerColumnToClient(endColumn) : null,
 			Source = frame.Source is not null ? new Source { Path = frame.Source, Name = Path.GetFileName(frame.Source), SourceReference = 0 } : null,
 			PresentationHint = frame.IsUserCode ? null : (DapStackFrame.PresentationHintValue?)DapStackFrame.PresentationHintValue.Subtle

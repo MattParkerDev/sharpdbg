@@ -13,5 +13,8 @@ public class ColumnBreakpointClass
 			1 + 25 +
 			12 + 5; var after = multi + 1; // column-breakpoint-multiline
 		_sink += after;
+
+		var doubled = new[] { 1, 2, 3 }.Select(n => n * 2).ToArray(); // lambda-statement-line
+		_sink += doubled.Length;
 	}
 }

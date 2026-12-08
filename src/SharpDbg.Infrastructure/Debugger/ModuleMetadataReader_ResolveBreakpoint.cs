@@ -69,8 +69,24 @@ public partial class ModuleMetadataReader
 		// innermost lambda when the enclosing method only covers the line via a large
 		// spanning SP (e.g. a delegate-assignment SP that spans the whole lambda body),
 		// without needing explicit case analysis.
-		var maxCoverStart = covering.Max(c => c.CoveringSp!.Value.Start());
-		var primary = covering.Where(c => c.CoveringSp!.Value.Start() == maxCoverStart).ToList();
+		//
+		// A line breakpoint (no column) is different when a covering SP starts on the requested line itself: the line then
+		// holds the start of a statement, and a lambda written inside that statement starts later on the same line
+		// (var doubled = numbers.Select(n => n * 2).ToArray();). The author of a line breakpoint means the statement, which
+		// runs once, not the lambda body, which runs per element; the lambda is reached with a column. So among the SPs
+		// starting on the line the earliest wins, and the spanning-SP rule above applies only when none starts there.
+		var startingOnLine = column is null ? covering.Where(c => c.CoveringSp!.Value.StartLine == line).ToList() : [];
+		List<MethodCandidate> primary;
+		if (startingOnLine.Count > 0)
+		{
+			var minCoverStart = startingOnLine.Min(c => c.CoveringSp!.Value.Start());
+			primary = startingOnLine.Where(c => c.CoveringSp!.Value.Start() == minCoverStart).ToList();
+		}
+		else
+		{
+			var maxCoverStart = covering.Max(c => c.CoveringSp!.Value.Start());
+			primary = covering.Where(c => c.CoveringSp!.Value.Start() == maxCoverStart).ToList();
+		}
 
 		if (primary.Count == 1) return NewResolvedBreakpoint(primary[0].Token, primary[0].CoveringSp!.Value, docPath);
 

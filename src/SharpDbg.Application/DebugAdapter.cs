@@ -100,6 +100,7 @@ public class DebugAdapter : IDapRequestHandler
 		ScopesArguments args => Respond(args, HandleScopesAsync),
 		VariablesArguments args => Respond(args, HandleVariablesAsync),
 		SetVariableArguments args => Respond(args, HandleSetVariableAsync),
+		LoadedSourcesArguments args => Respond(args, HandleLoadedSourcesAsync),
 		EvaluateArguments args => Respond(args, HandleEvaluateAsync),
 		ContinueArguments args => Respond(args, HandleContinueAsync),
 		NextArguments args => Respond(args, HandleNextAsync),
@@ -369,6 +370,7 @@ public class DebugAdapter : IDapRequestHandler
 			SupportsGotoTargetsRequest = true,
 			SupportsBreakpointLocationsRequest = true,
 			SupportsModulesRequest = true,
+			SupportsLoadedSourcesRequest = true,
 			ExceptionBreakpointFilters =
 			[
 				new ExceptionBreakpointsFilter { Filter = "all", Label = "All Exceptions", Default = false },
@@ -656,6 +658,17 @@ public class DebugAdapter : IDapRequestHandler
 				Type = variableInfo.Type,
 				VariablesReference = variableInfo.VariablesReference
 			};
+		});
+	}
+
+	private ValueTask<DapResult<LoadedSourcesResponse>> HandleLoadedSourcesAsync(LoadedSourcesArguments arguments)
+	{
+		return RunLocked<LoadedSourcesResponse>("Failed to get loaded sources", () =>
+		{
+			var sources = _debugger.GetLoadedSources()
+				.Select(path => new Source { Path = path, Name = System.IO.Path.GetFileName(path) })
+				.ToList();
+			return new LoadedSourcesResponse { Sources = sources };
 		});
 	}
 

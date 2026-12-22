@@ -35,6 +35,7 @@ public class EvalHazardsClass
 		;
 	}
 
-	// The continuation runs on the thread pool, which is suspended during the evaluation
-	public int WaitOnAnotherThread() => Task.Delay(10).ContinueWith(_ => 1).Result;
+	// Only another thread could complete the task, and those are suspended during the evaluation. No timer such as Task.Delay: its suspended
+	// thread may hold the lock of its wait, and then the evaluation blocks on that, which the runtime does not report, and times out
+	public int WaitOnAnotherThread() => new TaskCompletionSource<int>().Task.Result;
 }

@@ -137,6 +137,39 @@ public class BreakpointTests(ITestOutputHelper testOutputHelper)
 	}
 
 	[Fact]
+	public async Task SharpDbgCli_SetBreakpoint_WithoutColumnOnLineWithLambda_StopsAtEnclosingStatement()
+	{
+		var startSuspended = true;
+		var (debugProtocolHost, adapter, p2) = TestHelper.GetRunningDebugProtocolHost(testOutputHelper, startSuspended);
+		using var _ = adapter;
+		using var __ = new ProcessKiller(p2);
+		using var ___ = debugProtocolHost;
+
+		await debugProtocolHost
+			.WithInitializeRequest()
+			.WithAttachRequest(p2.Id)
+			.WaitForInitializedEvent();
+
+		var breakpointedFilePath = Path.JoinFromGitRoot("tests", "DebuggableConsoleApp", "ColumnBreakpointClass.cs");
+		var line = GetLineNumber(breakpointedFilePath, "lambda-statement-line");
+		// The statement, which runs once; not the lambda body later on the line, which runs once per element
+		var expectedColumn = GetColumnNumber(breakpointedFilePath, line, "var doubled");
+
+		debugProtocolHost
+			.WithBreakpointsRequest(breakpointedFilePath, [new SharpDbgBreakpointRequest(line)])
+			.WithConfigurationDoneRequest()
+			.WithOptionalResumeRuntime(p2.Id, startSuspended);
+
+		var stoppedEvent = await debugProtocolHost.WaitForStoppedEvent();
+		debugProtocolHost.WithStackTraceRequest(stoppedEvent.ThreadId!.Value, out var stackTraceResponse);
+		var topFrame = stackTraceResponse.StackFrames.Single();
+
+		topFrame.Source!.Path.Should().EndWith("ColumnBreakpointClass.cs");
+		topFrame.Line.Should().Be(line);
+		topFrame.Column.Should().Be(expectedColumn);
+	}
+
+	[Fact]
 	public async Task SharpDbgCli_SetBreakpoint_WithColumnOnMultilineStatement_StopsAtStatementStartColumn()
 	{
 		var startSuspended = true;

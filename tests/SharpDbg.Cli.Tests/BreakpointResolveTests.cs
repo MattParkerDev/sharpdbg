@@ -105,4 +105,49 @@ public class BreakpointResolveTests(ITestOutputHelper testOutputHelper)
 		topFrame.Source!.Path.Should().Be(filePath);
 		topFrame.Line.Should().Be(9);
 	}
+
+	// https://github.com/lextudio/OpenDevelop/issues/48
+	// A project opened as /var/x on macOS is compiled as /private/var/x: the IDE's path is not the PDB's, but it is the same file
+	[Fact]
+	public async Task SetBreakpoints_PathThroughASymbolicLink_BindsToTheFileItLeadsTo()
+	{
+		var linkFolder = Directory.CreateTempSubdirectory("sharpdbg-link-").FullName;
+		try
+		{
+			var link = Path.Combine(linkFolder, "project");
+			try
+			{
+				Directory.CreateSymbolicLink(link, Path.JoinFromGitRoot("tests", "DebuggableConsoleApp"));
+			}
+			catch (IOException exception) when (OperatingSystem.IsWindows())
+			{
+				Assert.Skip($"This account may not create symbolic links: {exception.Message}");
+			}
+
+			var startSuspended = true;
+			var (debugProtocolHost, adapter, p2) = TestHelper.GetRunningDebugProtocolHost(testOutputHelper, startSuspended);
+			using var _ = adapter;
+			using var __ = new ProcessKiller(p2);
+			using var ___ = debugProtocolHost;
+
+			await debugProtocolHost
+				.WithInitializeRequest()
+				.WithAttachRequest(p2.Id)
+				.WaitForInitializedEvent();
+
+			debugProtocolHost
+				.WithBreakpointsRequest(9, Path.Combine(link, "SameFileName.cs"))
+				.WithConfigurationDoneRequest()
+				.WithOptionalResumeRuntime(p2.Id, startSuspended);
+
+			var stoppedEvent = await debugProtocolHost.WaitForStoppedEvent();
+			var topFrame = debugProtocolHost.GetTopStackFrame(stoppedEvent.ThreadId!.Value);
+			topFrame.Source!.Path.Should().Be(Path.JoinFromGitRoot("tests", "DebuggableConsoleApp", "SameFileName.cs"));
+			topFrame.Line.Should().Be(9);
+		}
+		finally
+		{
+			Directory.Delete(linkFolder, recursive: true);
+		}
+	}
 }

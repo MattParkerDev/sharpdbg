@@ -166,4 +166,87 @@ public class StackTraceTests(ITestOutputHelper testOutputHelper)
 		decompiledSourceInfo.Assembly.AssemblyPath.Should().EndWith("System.Linq.dll");
 		decompiledSourceInfo.CallingUserCodeAssemblyPath.Should().EndWith("DebuggableConsoleApp.dll");
 	}
+
+	// In optimized code the address a call returns to is often the start of the next statement, which a caller frame must not show
+	[Fact]
+	public async Task StackTraceRequest_InOptimizedCode_ShowsTheCallAndItsLocals_NotTheNextStatement()
+	{
+		var startSuspended = true;
+		var (debugProtocolHost, adapter, p2) = TestHelper.GetRunningDebugProtocolHost(testOutputHelper, startSuspended, DebuggableProcessHelper.RuntimeAsyncConsoleApp);
+		using var _ = adapter;
+		using var __ = new ProcessKiller(p2);
+		using var ___ = debugProtocolHost;
+
+		var filePath = Path.JoinFromGitRoot("tests", "RuntimeAsyncOptimizedLib", "OptimizedCallsClass.cs");
+		await debugProtocolHost
+			.WithInitializeRequest()
+			.WithAttachRequest(p2.Id, justMyCode: false)
+			.WaitForInitializedEvent();
+		debugProtocolHost
+			.WithBreakpointsRequest([27, 46], filePath)
+			.WithConfigurationDoneRequest()
+			.WithOptionalResumeRuntime(p2.Id, startSuspended);
+
+		var stop = await debugProtocolHost.WaitForStoppedEvent();
+		var threadId = stop.ThreadId!.Value;
+		Lines().Should().Equal(("Inner", 46), ("CallsTwice", 26), ("Test", 14));
+
+		// The top frame stops exactly at the start of a statement, and stays there
+		await debugProtocolHost.WithContinueRequest().WaitForStoppedEvent();
+		Lines().Should().Equal(("CallsTwice", 27), ("Test", 14));
+
+		// A call that ends its method
+		await debugProtocolHost.WithContinueRequest().WaitForStoppedEvent();
+		Lines().Should().Equal(("Inner", 46), ("CallsTwice", 28), ("Test", 14));
+
+		// A call that ends the scope of a local
+		await debugProtocolHost.WithContinueRequest().WaitForStoppedEvent();
+		Lines().Should().Equal(("Inner", 46), ("CallsInScope", 38), ("Test", 15));
+		var caller = Frames()[1];
+		debugProtocolHost.WithScopesRequest(caller.Id, out var scopes).WithVariablesRequest(scopes.Scopes.First().VariablesReference, out var variables);
+		variables.Select(variable => variable.Name).Should().Contain("scoped");
+		var scoped = variables.Single(variable => variable.Name == "scoped").Value;
+		int.Parse(scoped).Should().BeGreaterThan(100);
+		debugProtocolHost.SendRequestSync(new EvaluateArguments { Expression = "scoped", FrameId = caller.Id }).Result.Should().Be(scoped);
+
+		List<StackFrame> Frames()
+		{
+			debugProtocolHost.WithStackTraceRequest(threadId, out var stackTrace, null);
+			return stackTrace.StackFrames.Where(frame => frame.Source?.Path == filePath).ToList();
+		}
+		IEnumerable<(string, int)> Lines() => Frames().Select(frame => (frame.Name.Split('(')[0].Split('.')[^1], frame.Line));
+	}
+
+	// Below the runtime's exception dispatch a fault is at an exact place, the start of a statement here, and a throw in its own statement
+	[Fact]
+	public async Task StackTraceRequest_AtAnException_InOptimizedCode_ShowsTheStatementThatFailed()
+	{
+		var startSuspended = true;
+		var (debugProtocolHost, adapter, p2) = TestHelper.GetRunningDebugProtocolHost(testOutputHelper, startSuspended, DebuggableProcessHelper.RuntimeAsyncConsoleApp);
+		using var _ = adapter;
+		using var __ = new ProcessKiller(p2);
+		using var ___ = debugProtocolHost;
+
+		var filePath = Path.JoinFromGitRoot("tests", "RuntimeAsyncOptimizedLib", "OptimizedCallsClass.cs");
+		await debugProtocolHost
+			.WithInitializeRequest()
+			.WithAttachRequest(p2.Id, justMyCode: false)
+			.WaitForInitializedEvent();
+		debugProtocolHost.SendRequestSync(new SetExceptionBreakpointsArguments { Filters = [], FilterOptions = [new() { FilterId = "all" }] });
+		debugProtocolHost
+			.WithConfigurationDoneRequest()
+			.WithOptionalResumeRuntime(p2.Id, startSuspended);
+
+		(await LinesAtNextException()).Should().Equal(("Faults", 56), ("Test", 16));
+		(await LinesAtNextException(resume: true)).Should().Equal(("Throws", 64), ("Test", 18));
+
+		async Task<List<(string, int)>> LinesAtNextException(bool resume = false)
+		{
+			if (resume) debugProtocolHost.WithContinueRequest();
+			var stop = await debugProtocolHost.WaitForStoppedEvent();
+			stop.Reason.Should().Be(StoppedEvent.ReasonValue.Exception);
+			debugProtocolHost.WithStackTraceRequest(stop.ThreadId!.Value, out var stackTrace, null);
+			return stackTrace.StackFrames.Where(frame => frame.Source?.Path == filePath).Select(frame => (frame.Name.Split('(')[0].Split('.')[^1], frame.Line)).ToList();
+		}
+	}
 }

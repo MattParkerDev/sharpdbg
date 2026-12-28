@@ -33,7 +33,7 @@ public partial class ManagedDebugger
 		// Each read of LocalVariables enumerates them again, wrapping each value anew
 		var localVariables = corDebugIlFrame.LocalVariables;
 		if (localVariables.Length is 0) return;
-		var currentIlOffset = corDebugIlFrame.IP.pnOffset;
+		var currentIlOffset = frame is null ? GetStatementOffset(corDebugIlFrame, threadId, stackDepth) : corDebugIlFrame.IP.pnOffset;
 		foreach (var (index, localVariableCorDebugValue) in localVariables.Index())
 		{
 			var localVariableName = module.MetadataReader.GetLocalVariableName(corDebugFunction.Token, index, currentIlOffset);
@@ -143,7 +143,8 @@ public partial class ManagedDebugger
 				});
 			}
 		}
-		var hoistedArgumentNames = GetNamesHoistedIntoFrameClosures(module, corDebugFunction, corDebugIlFrame);
+		var hoistedArgumentNames = GetNamesHoistedIntoFrameClosures(module, corDebugFunction, corDebugIlFrame,
+			frame is null ? GetStatementOffset(corDebugIlFrame, threadId, stackDepth) : corDebugIlFrame.IP.pnOffset);
 		var skipCount = isStatic ? 0 : 1; // Skip 'this' for instance methods, as we already handled it
 		foreach (var (index, argumentCorDebugValue) in arguments.Skip(skipCount).Index())
 		{
@@ -175,10 +176,9 @@ public partial class ManagedDebugger
 
 	/// The field names of the closure classes created in this frame, i.e. held in its in-scope locals. Closures reached
 	/// through 'this' or a parent link belong to an enclosing scope, so a parameter of the same name there is shadowed, not hoisted
-	private static HashSet<string> GetNamesHoistedIntoFrameClosures(ModuleInfo module, ICorDebugFunction corDebugFunction, ICorDebugILFrame corDebugIlFrame)
+	private static HashSet<string> GetNamesHoistedIntoFrameClosures(ModuleInfo module, ICorDebugFunction corDebugFunction, ICorDebugILFrame corDebugIlFrame, int currentIlOffset)
 	{
 		var result = new HashSet<string>();
-		var currentIlOffset = corDebugIlFrame.IP.pnOffset;
 		foreach (var (index, localVariableCorDebugValue) in corDebugIlFrame.LocalVariables.Index())
 		{
 			if (module.MetadataReader.GetLocalVariableName(corDebugFunction.Token, index, currentIlOffset) is null) continue;

@@ -128,7 +128,7 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 
 		var blocks = GetMetadataBlocks(preferredModule);
 		var evaluationContext = context.RootValue is null
-			? CreateMethodContext(blocks, frame)
+			? CreateMethodContext(blocks, frame, GetIlOffset(context, frame))
 			: CreateTypeContext(blocks, context.RootValue);
 
 		var diagnostics = DiagnosticBag.GetInstance();
@@ -160,6 +160,10 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 		}
 	}
 
+	/// An expression sees the locals that are in scope at the statement the frame is in
+	private int GetIlOffset(CompiledExpressionEvaluationContext context, ICorDebugILFrame frame) =>
+		EvaluationContextBase.NormalizeILOffset((uint)debugger.GetStatementOffset(frame, context.ThreadId, context.StackDepth));
+
 	private static bool DeclaresPatternVariable(string expression) =>
 		SyntaxFactory.ParseExpression(expression).DescendantNodesAndSelf()
 			.OfType<SingleVariableDesignationSyntax>()
@@ -186,7 +190,7 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 			CompileContextKind.Method,
 			preferredModule.BaseAddress,
 			frame.Function.Token,
-			EvaluationContextBase.NormalizeILOffset((uint)frame.IP.pnOffset),
+			GetIlOffset(context, frame),
 			expression,
 			hasException,
 			context.BoundVariable is { } boundVariable ? $"{boundVariable.Name}:{boundVariable.AssemblyQualifiedTypeName}" : null);
@@ -313,7 +317,7 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 
 	private static string ToHexString(byte[] bytes) => Convert.ToHexString(bytes);
 
-	private EvaluationContext CreateMethodContext(ImmutableArray<MetadataBlock> blocks, ICorDebugILFrame frame)
+	private EvaluationContext CreateMethodContext(ImmutableArray<MetadataBlock> blocks, ICorDebugILFrame frame, int ilOffset)
 	{
 		var moduleInfo = debugger.GetModuleInfoForModule(frame.Function.Module);
 		var moduleId = new ModuleId(moduleInfo.MetadataReader.Mvid, moduleInfo.ModuleName);
@@ -328,7 +332,6 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 			? default
 			: (StandaloneSignatureHandle)MetadataTokens.Handle(frame.Function.LocalVarSigToken);
 		var localInfo = metadataDecoder.GetLocalInfo(localSignature);
-		var ilOffset = EvaluationContextBase.NormalizeILOffset((uint)frame.IP.pnOffset);
 		var pdbReader = moduleInfo.MetadataReader.PdbMetadataReader;
 		var debugInfo = pdbReader is null
 			? MethodDebugInfo<TypeSymbol, LocalSymbol>.None

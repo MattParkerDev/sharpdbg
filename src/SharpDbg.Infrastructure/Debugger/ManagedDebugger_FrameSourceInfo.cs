@@ -20,8 +20,78 @@ public class DecompiledSourceInfo
 public record struct AssemblyPathAndMvid(string AssemblyPath, Guid Mvid);
 public partial class ManagedDebugger
 {
+	/// <summary>
+	/// The IL offset that tells which statement a frame is in and which of its locals are in scope. A frame that waits for a call is at the
+	/// address the call returns to. In optimized code nothing has to follow the call in its statement, so that address can already belong to
+	/// the next statement, or lie past the scope of a local: such a frame is looked up at the machine code of the call instead
+	/// </summary>
+	/// <remarks>Only for what is shown. A step, a breakpoint or a remapped frame needs the offset the frame really continues at</remarks>
+	/// <param name="above">The frame physically above, which <paramref name="frame"/> called; null for the top frame</param>
+	private int GetStatementOffset(ICorDebugILFrame frame, ICorDebugFrame? above)
+	{
+		var offset = frame.IP.pnOffset;
+		if (offset < 0 || IsCalled(above) is false) return offset;
+		return GetOffsetOfCall(frame, above) ?? Math.Max(offset - 1, 0);
+	}
+
+	/// The IL offset of the call the frame waits for, or of the part of the method it is in
+	private int? GetOffsetOfCall(ICorDebugILFrame frame, ICorDebugFrame? callee)
+	{
+		try
+		{
+			if (GetMappedILRangeOfCall(frame) is not var (start, end)) return null;
+			if (_modules.TryGetValue(frame.Function.Module.BaseAddress, out var module) is false) return start;
+			// The callee can be code that is inlined into the frame, or a method that runs before the call, so its name need not be found
+			var calleeName = callee is ICorDebugILFrame && callee.TryGetFunction(out var function) is Cor.S_OK
+				? function.Module.GetMetaDataInterface<IMetaDataImport>().GetMethodProps(function.Token).szMethod
+				: null;
+			return module.MetadataReader.FindCall((int)frame.Function.Token, start, end, frame.IP.pnOffset, calleeName);
+		}
+		catch (Exception ex)
+		{
+			_logger?.Invoke($"The machine code of the frame's call is not available: {ex.Message}");
+			return null;
+		}
+	}
+
+	/// <summary>
+	/// The part of a method's IL the call a frame waits for is in, between two of the JIT's mapped offsets. Unlike the frame's own IL offset,
+	/// which is where it continues, this is taken from the machine instruction before the return address, which belongs to the call
+	/// </summary>
+	/// <returns>Null if the code has no such map, or the call is in the prolog, the epilog or unmapped code</returns>
+	private static (int Start, int End)? GetMappedILRangeOfCall(ICorDebugILFrame frame)
+	{
+		if (frame is not ICorDebugNativeFrame nativeFrame || nativeFrame.TryGetIP(out var nativeOffset) is not Cor.S_OK || nativeOffset is 0) return null;
+		// The function's own code can be another than the frame runs, such as that of another tier or instantiation
+		ICorDebugCode? code = null;
+		if ((nativeFrame.TryGetCode(out code) is not Cor.S_OK || code is not { IsIL: false }) && frame.Function.TryGetNativeCode(out code) is not Cor.S_OK) return null;
+		if (code is null || code.TryGetILToNativeMapping(0, out var count, null) is not Cor.S_OK || count is 0) return null;
+		var map = new COR_DEBUG_IL_TO_NATIVE_MAP[count];
+		if (code.TryGetILToNativeMapping(count, out count, map) is not Cor.S_OK) return null;
+
+		nativeOffset--;
+		var current = map.Take((int)count).Where(entry => entry.nativeStartOffset <= nativeOffset).OrderBy(entry => entry.nativeStartOffset).Cast<COR_DEBUG_IL_TO_NATIVE_MAP?>().LastOrDefault();
+		// The prolog, the epilog and unmapped code have negative offsets
+		if (current is not { } entry || (int)entry.ilOffset < 0) return null;
+		var end = map.Take((int)count).Select(each => (int)each.ilOffset).Where(offset => offset > (int)entry.ilOffset).DefaultIfEmpty(int.MaxValue).Min();
+		return ((int)entry.ilOffset, end);
+	}
+
+	internal int GetStatementOffset(ICorDebugILFrame frame, ThreadId threadId, FrameStackDepth stackDepth) =>
+		GetStatementOffset(frame, stackDepth.Value is 0 ? null : GetFrameForThreadIdAndStackDepth(threadId, new FrameStackDepth(stackDepth.Value - 1)));
+
+	/// Whether the frame below <paramref name="frame"/> called it, rather than being interrupted at an exact place, by an evaluation or a fault
+	private static bool IsCalled(ICorDebugFrame? frame) => frame switch
+	{
+		null => false,
+		ICorDebugInternalFrame { FrameType: var type } => type is CorDebugInternalFrameType.STUBFRAME_M2U or CorDebugInternalFrameType.STUBFRAME_INTERNALCALL
+			or CorDebugInternalFrameType.STUBFRAME_CLASS_INIT or CorDebugInternalFrameType.STUBFRAME_JIT_COMPILATION or CorDebugInternalFrameType.STUBFRAME_LIGHTWEIGHT_FUNCTION,
+		_ => IsHiddenRuntimeFrame(frame) is false
+	};
+
 	/// This appears to be 1 based, ie requires no adjustment when returned to the user
-	private SourceInfo? GetSourceInfoAtFrame(ICorDebugFrame frame, bool decompileIfNeeded)
+	/// <param name="above">The frame physically above, when <paramref name="frame"/> is not the top one</param>
+	private SourceInfo? GetSourceInfoAtFrame(ICorDebugFrame frame, bool decompileIfNeeded, ICorDebugFrame? above = null)
 	{
 		if (frame is not ICorDebugILFrame ilFrame)
 			throw new InvalidOperationException("Active frame is not an IL frame");
@@ -39,7 +109,7 @@ public partial class ManagedDebugger
 
 		if (module.MetadataReader.HasSymbols)
 		{
-			var ilOffset = ilFrame.IP.pnOffset;
+			var ilOffset = GetStatementOffset(ilFrame, above);
 			var methodToken = function.Token;
 			var sourceInfo = module.MetadataReader.GetSourceLocationForOffset(methodToken, ilOffset);
 			if (sourceInfo is not null)

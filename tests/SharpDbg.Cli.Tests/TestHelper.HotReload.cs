@@ -24,7 +24,7 @@ public static partial class TestHelper
 
 	public static ApplyDeltasArguments ApplyDeltasRequest(HotReloadDebuggee debuggee, HotReloadDelta deltas) => new()
 	{
-		Updates = [new ModuleUpdate { ModuleId = debuggee.ModuleId, MetadataDelta = deltas.MetadataDelta, IlDelta = deltas.IlDelta, PdbDelta = deltas.PdbDelta }]
+		Updates = [new ModuleUpdate { ModuleId = debuggee.ModuleId, MetadataDelta = deltas.MetadataDelta, IlDelta = deltas.IlDelta, PdbDelta = deltas.PdbDelta, UpdatedTypes = deltas.UpdatedTypes }]
 	};
 
 	public static DebugProtocolHost WithApplyDeltasRequest(this DebugProtocolHost debugProtocolHost, HotReloadDebuggee debuggee, HotReloadDelta deltas)

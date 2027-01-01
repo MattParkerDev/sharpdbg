@@ -344,9 +344,10 @@ public class DebugAdapter : IDapRequestHandler
 	// Command handlers
 	private ValueTask<DapResult<ApplyDeltasResponse>> HandleApplyDeltasAsync(ApplyDeltasArguments arguments)
 	{
-		return RunLocked<ApplyDeltasResponse>("Failed to apply the changes", () =>
+		return RunLocked<ApplyDeltasResponse>("Failed to apply the changes", async () =>
 		{
 			_debugger.ApplyModuleUpdates([.. arguments.Updates.Select(update => new ManagedModuleUpdate(update.ModuleId, update.MetadataDelta, update.IlDelta, update.PdbDelta ?? []))]);
+			await _debugger.InvokeMetadataUpdateHandlersAsync([.. arguments.Updates.Select(update => (update.ModuleId, update.UpdatedTypes ?? []))]);
 			return new ApplyDeltasResponse();
 		});
 	}

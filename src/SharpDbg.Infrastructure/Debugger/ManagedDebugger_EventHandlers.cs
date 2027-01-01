@@ -253,6 +253,7 @@ public partial class ManagedDebugger
 		}
 
 		var corThread = breakpointCorDebugManagedCallbackEventArgs.Thread;
+		if (await TryHandleMetadataUpdateHandlerTrigger(corThread, functionBreakpoint)) return;
 		if (await TryHandleStepBreakpoint(corThread, functionBreakpoint)) return;
 		if (EntryCorBreakpoint == functionBreakpoint)
 		{

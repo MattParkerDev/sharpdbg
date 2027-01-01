@@ -37,7 +37,7 @@ public partial class AsyncStepper
 		if (_modules.TryGetValue(moduleAddress, out var moduleInfo) is false || moduleInfo.MetadataReader.HasSymbols is false) return null;
 		// .NET 11's runtime async: no state machine, so no async stepping information either
 		if (frame is ICorDebugILFrame runtimeAsyncFrame && moduleInfo.MetadataReader.IsRuntimeAsync((int)function.Token)) return await TryCreateRuntimeAsyncStep(thread, runtimeAsyncFrame, stepType, stopAfterAwait);
-		var asyncInfo = moduleInfo.MetadataReader.GetAsyncMethodSteppingInfo(function.Token);
+		var asyncInfo = moduleInfo.MetadataReader.GetAsyncMethodSteppingInfo(function.Token, function.GetEnCVersion());
 		if (asyncInfo is null) return null;
 
 		var ilFrame = frame as ICorDebugILFrame;

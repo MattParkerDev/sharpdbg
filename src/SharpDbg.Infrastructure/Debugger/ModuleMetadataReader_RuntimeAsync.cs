@@ -97,20 +97,16 @@ public partial class ModuleMetadataReader
 	}
 
 	/// <summary>With no visible sequence point left, stepping over or into must be treated as stepping out</summary>
-	public bool HasNoVisibleSequencePointFrom(int methodToken, int ilOffset)
+	public bool HasNoVisibleSequencePointFrom(int methodToken, int ilOffset, int version = LatestVersion)
 	{
-		if (_pdbMetadataReader is null) return false;
-		var debugInfo = _pdbMetadataReader.GetMethodDebugInformation(MetadataTokens.MethodDefinitionHandle(methodToken));
-		if (debugInfo.SequencePointsBlob.IsNil) return false;
-		return debugInfo.GetSequencePoints().Any(point => point.IsHidden is false && point.StartLine != 0 && point.Offset >= ilOffset) is false;
+		var sequencePoints = GetSequencePoints(methodToken, version).ToList();
+		if (sequencePoints.Count is 0) return false;
+		return sequencePoints.Any(point => point.IsHidden is false && point.StartLine != 0 && point.Offset >= ilOffset) is false;
 	}
 
-	public bool IsVisibleSequencePointStart(int methodToken, int ilOffset)
+	public bool IsVisibleSequencePointStart(int methodToken, int ilOffset, int version = LatestVersion)
 	{
-		if (_pdbMetadataReader is null) return false;
-		var debugInfo = _pdbMetadataReader.GetMethodDebugInformation(MetadataTokens.MethodDefinitionHandle(methodToken));
-		if (debugInfo.SequencePointsBlob.IsNil) return false;
-		return debugInfo.GetSequencePoints().Any(point => point.IsHidden is false && point.StartLine != 0 && point.Offset == ilOffset);
+		return GetSequencePoints(methodToken, version).Any(point => point.IsHidden is false && point.StartLine != 0 && point.Offset == ilOffset);
 	}
 
 	private IReadOnlyList<CilInstruction>? Instructions(int methodToken)

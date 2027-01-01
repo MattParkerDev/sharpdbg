@@ -22,14 +22,14 @@ public static partial class TestHelper
 		return (host, adapter);
 	}
 
-	public static ApplyDeltasArguments ApplyDeltasRequest(HotReloadDebuggee debuggee, HotReloadDelta deltas) => new()
+	public static ApplyDeltasArguments ApplyDeltasRequest(HotReloadDebuggee debuggee, HotReloadDelta deltas, IReadOnlyList<DocumentLineUpdates>? sequencePoints = null) => new()
 	{
-		Updates = [new ModuleUpdate { ModuleId = debuggee.ModuleId, MetadataDelta = deltas.MetadataDelta, IlDelta = deltas.IlDelta, PdbDelta = deltas.PdbDelta }]
+		Updates = [new ModuleUpdate { ModuleId = debuggee.ModuleId, MetadataDelta = deltas.MetadataDelta, IlDelta = deltas.IlDelta, PdbDelta = deltas.PdbDelta, SequencePoints = sequencePoints }]
 	};
 
-	public static DebugProtocolHost WithApplyDeltasRequest(this DebugProtocolHost debugProtocolHost, HotReloadDebuggee debuggee, HotReloadDelta deltas)
+	public static DebugProtocolHost WithApplyDeltasRequest(this DebugProtocolHost debugProtocolHost, HotReloadDebuggee debuggee, HotReloadDelta deltas, IReadOnlyList<DocumentLineUpdates>? sequencePoints = null)
 	{
-		debugProtocolHost.SendRequestSync(ApplyDeltasRequest(debuggee, deltas));
+		debugProtocolHost.SendRequestSync(ApplyDeltasRequest(debuggee, deltas, sequencePoints));
 		return debugProtocolHost;
 	}
 

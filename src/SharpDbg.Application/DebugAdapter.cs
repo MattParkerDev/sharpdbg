@@ -346,7 +346,8 @@ public class DebugAdapter : IDapRequestHandler
 	{
 		return RunLocked<ApplyDeltasResponse>("Failed to apply the changes", () =>
 		{
-			_debugger.ApplyModuleUpdates([.. arguments.Updates.Select(update => new ManagedModuleUpdate(update.ModuleId, update.MetadataDelta, update.IlDelta, update.PdbDelta ?? []))]);
+			_debugger.ApplyModuleUpdates([.. arguments.Updates.Select(update => new ManagedModuleUpdate(update.ModuleId, update.MetadataDelta, update.IlDelta, update.PdbDelta ?? [],
+				[.. (update.SequencePoints ?? []).Select(document => new SequencePointUpdates(document.FileName, [.. document.LineUpdates.Select(line => new SourceLineUpdate(line.OldLine, line.NewLine))]))]))]);
 			return new ApplyDeltasResponse();
 		});
 	}

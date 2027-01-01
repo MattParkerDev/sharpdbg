@@ -446,7 +446,7 @@ public partial class ManagedDebugger
 			return;
 		}
 		var module = _modules[ilFrame.Function.Module.BaseAddress];
-		if (module.MetadataReader.IsCurrentSequencePointHidden(ilFrame.Function.Token, ilFrame.IP.pnOffset))
+		if (module.MetadataReader.IsCurrentSequencePointHidden(ilFrame.Function.Token, ilFrame.IP.pnOffset, ilFrame.Function.GetEnCVersion()))
 		{
 			// Skip hidden sequence points so source lookup does not report
 			// the preceding visible line as the step destination.

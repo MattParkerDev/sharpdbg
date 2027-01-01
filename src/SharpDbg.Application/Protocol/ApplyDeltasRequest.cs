@@ -33,9 +33,40 @@ public sealed record ModuleUpdate
 	[JsonPropertyName("ilDelta")]
 	public required byte[] IlDelta { get; init; }
 
-	/// <summary>The portable PDB delta</summary>
+	/// <summary>The portable PDB delta, with the debug information of the methods the update compiled again</summary>
 	[JsonPropertyName("pdbDelta")]
 	public byte[]? PdbDelta { get; init; }
+
+	/// <summary>
+	/// The lines the update moved in methods it did not compile again, per document, as Roslyn's EnC service gives them
+	/// (<c>ManagedHotReloadUpdate.SequencePoints</c>)
+	/// </summary>
+	[JsonPropertyName("sequencePoints")]
+	public IReadOnlyList<DocumentLineUpdates>? SequencePoints { get; init; }
+}
+
+/// <summary>Roslyn's <c>SequencePointUpdates</c></summary>
+public sealed record DocumentLineUpdates
+{
+	/// <summary>The document's name in the PDB</summary>
+	[JsonPropertyName("fileName")]
+	public required string FileName { get; init; }
+
+	[JsonPropertyName("lineUpdates")]
+	public required IReadOnlyList<LineUpdate> LineUpdates { get; init; }
+}
+
+/// <summary>
+/// Roslyn's <c>SourceLineUpdate</c>, 0-based: the code on <see cref="OldLine"/>, and on the lines after it up to the next update's
+/// <see cref="OldLine"/>, is now on <see cref="NewLine"/> and the lines after it
+/// </summary>
+public sealed record LineUpdate
+{
+	[JsonPropertyName("oldLine")]
+	public required int OldLine { get; init; }
+
+	[JsonPropertyName("newLine")]
+	public required int NewLine { get; init; }
 }
 
 public sealed record ApplyDeltasResponse;

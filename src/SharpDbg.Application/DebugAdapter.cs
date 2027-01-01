@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Ardalis.GuardClauses;
 using SharpDbg.Application.Protocol;
 using SharpDbg.Infrastructure.Debugger;
+using SharpDbg.Infrastructure.Symbols;
 using FunctionBreakpoint = SharpDbg.Infrastructure.Debugger.Breakpoints.FunctionBreakpoint;
 using SourceBreakpoint = SharpDbg.Infrastructure.Debugger.Breakpoints.SourceBreakpoint;
 using SharpDbg.Infrastructure.Debugger.Models;
@@ -108,6 +109,7 @@ public class DebugAdapter : IDapRequestHandler
 		PauseArguments args => Respond(args, a => HandlePauseAsync(a, context)),
 		BreakpointLocationsArguments args => Respond(args, HandleBreakpointLocationsAsync),
 		ModulesArguments args => Respond(args, HandleModulesAsync),
+		SourceArguments args => Respond(args, HandleSourceAsync),
 		GotoTargetsArguments args => Respond(args, HandleGotoTargetsAsync),
 		GotoArguments args => Respond(args, a => HandleGotoAsync(a, context)),
 		DisconnectArguments args => Respond(args, a => HandleDisconnectAsync(a, context)),
@@ -290,6 +292,7 @@ public class DebugAdapter : IDapRequestHandler
 				Output = output
 			});
 		};
+		_debugger.OnConsoleOutput += output => Connection.SendEvent(new OutputEvent { Category = OutputEvent.CategoryValue.Console, Output = output });
 		_debugger.OnLogpointOutput += output =>
 		{
 			Connection.SendEvent(new OutputEvent
@@ -418,6 +421,7 @@ public class DebugAdapter : IDapRequestHandler
 				LaunchRequestConsoleType = launchRequestConsoleType.Value
 			};
 
+			_debugger.SymbolOptions = GetConfigValue<SymbolOptions>(config, "symbolOptions");
 			_debugger.Launch(launchInfo, justMyCode);
 			return new LaunchResponse();
 		});
@@ -456,6 +460,7 @@ public class DebugAdapter : IDapRequestHandler
 				};
 			}
 			var justMyCode = GetConfigValue<bool?>(config, "justMyCode") ?? true;
+			_debugger.SymbolOptions = GetConfigValue<SymbolOptions>(config, "symbolOptions");
 			if (remoteAttachInfo is null) _debugger.Attach(processId.Value, justMyCode);
 			else _debugger.AttachRemote(remoteAttachInfo, justMyCode);
 			return new AttachResponse();
@@ -604,12 +609,40 @@ public class DebugAdapter : IDapRequestHandler
 			EndLine = frame.EndLine is int endLine ? ConvertDebuggerLineToClient(endLine) : null,
 			Column = frame.Column > 0 ? ConvertDebuggerColumnToClient(frame.Column) : 0,
 			EndColumn = frame.EndColumn is int endColumn ? ConvertDebuggerColumnToClient(endColumn) : null,
-			Source = frame.Source is not null ? new Source { Path = frame.Source, Name = Path.GetFileName(frame.Source), SourceReference = 0 } : null,
+			Source = frame.Source is not null ? ToProtocolSource(frame.Source, frame.SourceReference) : null,
 			PresentationHint = frame.IsUserCode ? null : (DapStackFrame.PresentationHintValue?)DapStackFrame.PresentationHintValue.Subtle
 		};
 		protocolFrame.IsResolved = frame.IsResolved;
 		protocolFrame.DecompiledSourceInfo = frame.DecompiledSourceInfo;
 		return protocolFrame;
+	}
+
+	/// A document that is not on disk gets a reference the client asks the text of; its path stays the document's path in the PDB,
+	/// so breakpoints set in it match the PDB
+	private static Source ToProtocolSource(string path, SourceReferenceInfo? reference) => new()
+	{
+		Path = path,
+		Name = Path.GetFileName(path.Replace('\\', '/')),
+		SourceReference = reference?.Reference ?? 0,
+		Origin = reference?.Origin,
+		Checksums = reference?.Checksum is { } checksum ? [new Checksum { Algorithm = new ChecksumAlgorithm(checksum.Algorithm), ChecksumValue = checksum.HashHex }] : null
+	};
+
+	private async ValueTask<DapResult<SourceResponse>> HandleSourceAsync(SourceArguments arguments)
+	{
+		var reference = arguments.Source?.SourceReference is > 0 and { } fromSource ? fromSource : arguments.SourceReference;
+		Func<CancellationToken, Task<string?>>? prepared = null;
+		var locked = await RunLocked<SourceResponse>("Failed to get the source", () =>
+		{
+			prepared = _debugger.PrepareSourceContent(reference);
+			DapResult<SourceResponse> result = prepared is null ? new DapError($"No source for reference {reference}") : new SourceResponse { Content = "" };
+			return result;
+		});
+		if (prepared is null) return locked;
+		// The download runs without the debugger's lock, so other requests are answered meanwhile
+		var content = await prepared(CancellationToken.None);
+		if (content is null) return new DapError($"The source of reference {reference} could not be downloaded or does not match its checksum");
+		return new SourceResponse { Content = content };
 	}
 
 	private ValueTask<DapResult<ScopesResponse>> HandleScopesAsync(ScopesArguments arguments)

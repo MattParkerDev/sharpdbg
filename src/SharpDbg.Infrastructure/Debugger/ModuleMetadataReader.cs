@@ -18,6 +18,7 @@ public partial class ModuleMetadataReader : IDisposable
 	private MetadataReader? _pdbMetadataReader;
 	internal MetadataReader PeMetadataReader => _peMetadataReader;
 	internal MetadataReader? PdbMetadataReader => _pdbMetadataReader;
+	internal Symbols.SymbolStoreKey? GetSymbolStoreKey() => Symbols.SymbolStoreKey.FromPeReader(_peReader);
 	private Guid? _mvid;
 	internal Guid Mvid => _mvid ??= _peMetadataReader.GetGuid(_peMetadataReader.GetModuleDefinition().Mvid);
 	public bool HasSymbols => _pdbMetadataReader is not null;

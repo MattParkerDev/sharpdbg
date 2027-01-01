@@ -12,4 +12,6 @@ public class StackFrameInfo
 	public required bool IsUserCode { get; set; }
 	public required bool IsResolved { get; set; }
 	public required DecompiledSourceInfo? DecompiledSourceInfo { get; set; }
+	/// <summary>Set when the client cannot open <see cref="Source"/> from disk but can ask for its text</summary>
+	public SourceReferenceInfo? SourceReference { get; set; }
 }

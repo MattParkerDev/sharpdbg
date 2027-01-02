@@ -111,7 +111,7 @@ public class DebugAdapter : IDapRequestHandler
 		GotoTargetsArguments args => Respond(args, HandleGotoTargetsAsync),
 		GotoArguments args => Respond(args, a => HandleGotoAsync(a, context)),
 		DisconnectArguments args => Respond(args, a => HandleDisconnectAsync(a, context)),
-		TerminateArguments args => Respond(args, HandleTerminateAsync),
+		TerminateArguments args => Respond(args, a => HandleTerminateAsync(a, context)),
 		ExceptionInfoArguments args => Respond(args, HandleExceptionInfoAsync),
 		VsCustomMessageArguments args => Respond(args, HandleVsCustomMessage),
 		_ => NotSupported(request),
@@ -846,11 +846,14 @@ public class DebugAdapter : IDapRequestHandler
 		return result;
 	}
 
-	private ValueTask<DapResult<TerminateResponse>> HandleTerminateAsync(TerminateArguments arguments)
+	private ValueTask<DapResult<TerminateResponse>> HandleTerminateAsync(TerminateArguments arguments, DapRequestContext context)
 	{
 		return RunLocked<TerminateResponse>("Failed to terminate", () =>
 		{
 			_debugger.Terminate();
+			// Terminate ends the debugger's session, so the debuggee's exit is no longer reported. The client keeps the session until it
+			// gets 'terminated' (VS Code's first Stop sends terminate, only a second one disconnect): send it once the response is out
+			context.OnResponseSent(() => Connection.SendEvent(new TerminatedEvent()));
 			return new TerminateResponse();
 		});
 	}

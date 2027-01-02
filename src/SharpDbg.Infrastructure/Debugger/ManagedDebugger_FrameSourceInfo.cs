@@ -93,9 +93,19 @@ public partial class ManagedDebugger
 		return $"{GetFullMetadataTypeName(metadataImport, declaringType)}+{typeProps.szTypeDef}";
 	}
 
+	// Without SpecialFolderOption.Create, GetFolderPath returns "" when the folder does not exist yet (e.g. ~/.local/share in a fresh
+	// home), and the cache ended up in Temp/SharpIdeSymbolCache under the current directory
+	private static string GetSymbolCachePath()
+	{
+		var localApplicationData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create);
+		return Path.IsPathRooted(localApplicationData)
+			? Path.Combine(localApplicationData, "Temp", "SharpIdeSymbolCache")
+			: Path.Combine(Path.GetTempPath(), "SharpIdeSymbolCache");
+	}
+
 	private bool GetCachedOrGeneratePdb(ModuleInfo moduleInfo)
 	{
-		var sharpIdeSymbolCachePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Temp", "SharpIdeSymbolCache");
+		var sharpIdeSymbolCachePath = GetSymbolCachePath();
 		var metadataImport = moduleInfo.Module.GetMetaDataInterface<IMetaDataImport>();
 		var mvid = metadataImport.ScopeProps.pmvid;
 		var assemblyName = Path.GetFileNameWithoutExtension(moduleInfo.ModuleName);

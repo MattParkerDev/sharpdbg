@@ -516,7 +516,7 @@ public partial class ModuleMetadataReader : IDisposable
 		return null;
 	}
 
-	private static string? GetAttributeTypeFullName(MetadataReader reader, CustomAttribute attribute)
+	internal static string? GetAttributeTypeFullName(MetadataReader reader, CustomAttribute attribute)
 	{
 		var attributeType = attribute.Constructor.Kind switch
 		{

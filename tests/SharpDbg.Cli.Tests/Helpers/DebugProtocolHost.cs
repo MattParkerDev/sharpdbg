@@ -17,9 +17,10 @@ public sealed class DebugProtocolHost : IDisposable
 	private readonly Channel<IDapEvent> _eventQueue = Channel.CreateUnbounded<IDapEvent>(new UnboundedChannelOptions { SingleReader = true });
 	private readonly ConcurrentQueue<IDapEvent> _receivedEvents = new();
 
-	public DebugProtocolHost(Stream debugAdapterStdIn, Stream debugAdapterStdOut, bool terminateDebuggeeOnDispose = false, Action<string>? log = null)
+	/// <param name="reverseRequests">Answers the adapter's requests (runInTerminal); when null, they are answered "not supported"</param>
+	public DebugProtocolHost(Stream debugAdapterStdIn, Stream debugAdapterStdOut, bool terminateDebuggeeOnDispose = false, Action<string>? log = null, IDapRequestHandler? reverseRequests = null)
 	{
-		_connection = new DapConnection(debugAdapterStdOut, debugAdapterStdIn, handler: null, new DapConnectionOptions { Log = log });
+		_connection = new DapConnection(debugAdapterStdOut, debugAdapterStdIn, handler: reverseRequests, new DapConnectionOptions { Log = log });
 		_terminateDebuggeeOnDispose = terminateDebuggeeOnDispose;
 
 		RecordEvents<InitializedEvent>();

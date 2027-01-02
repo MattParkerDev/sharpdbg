@@ -319,10 +319,8 @@ public class DebugAdapter : IDapRequestHandler
 				},
 				Args = [launchInfo.Program, ..launchInfo.Arguments],
 				Cwd = launchInfo.Cwd ?? Environment.CurrentDirectory,
-				Env = new Dictionary<string, string?>(launchInfo.Env.Select(kvp => KeyValuePair.Create(kvp.Key, (string?)kvp.Value)))
-				{
-					["DOTNET_DefaultDiagnosticPortSuspend"] = "1"
-				},
+				// the debugger's startup diagnostic port is in launchInfo.Env (ManagedDebugger.ConfigurationDone)
+				Env = new Dictionary<string, string?>(launchInfo.Env.Select(kvp => KeyValuePair.Create(kvp.Key, (string?)kvp.Value))),
 				Title = $"{Path.GetFileName(programForTitle)} [DEBUG]"
 			};
 			// Called synchronously from within a request handler (launch), which is safe as responses are read independently of request dispatch
@@ -330,10 +328,9 @@ public class DebugAdapter : IDapRequestHandler
 			return result switch
 			{
 				DapError error => throw new InvalidOperationException($"RunInTerminalRequest failed: {error.Message}"),
-				// https://github.com/microsoft/vscode/issues/61640 - ProcessId will not be returned for integratedTerminal or externalTerminal
-				// ShellProcessId will be returned for integratedTerminal but not externalTerminal
-				RunInTerminalResponse { ProcessId: null } => throw new InvalidOperationException("RunInTerminalRequest did not return a process ID. VSCode does not return a process ID for integratedTerminal or externalTerminal. Use internalConsole instead, or use a compliant DAP client. See: https://github.com/microsoft/vscode/issues/61640"),
-				RunInTerminalResponse response => response.ProcessId.Value,
+				// https://github.com/microsoft/vscode/issues/61640 - VS Code returns no ProcessId for integratedTerminal or externalTerminal (at most
+				// the terminal's ShellProcessId): the debuggee's runtime identifies itself on the debugger's startup diagnostic port instead
+				RunInTerminalResponse response => response.ProcessId,
 				null => throw new InvalidOperationException("RunInTerminalRequest returned no result")
 			};
 		};

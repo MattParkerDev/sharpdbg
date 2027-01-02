@@ -46,10 +46,10 @@ public static partial class TestHelper
 		}
 	}
 
-	public static (DebugProtocolHost Host, IDisposable Adapter) GetLaunchDebugProtocolHostInProc(ITestOutputHelper testOutputHelper)
+	public static (DebugProtocolHost Host, IDisposable Adapter) GetLaunchDebugProtocolHostInProc(ITestOutputHelper testOutputHelper, IDapRequestHandler? reverseRequests = null)
 	{
 		var (input, output, adapter) = SharpDbgInMemory.NewDebugAdapterStreams(message => testOutputHelper.WriteLine($"Log [SharpDbg]: {message}"));
-		var host = DebugAdapterProcessHelper.GetDebugProtocolHost(input, output, testOutputHelper, terminateDebuggeeOnDispose: true);
+		var host = DebugAdapterProcessHelper.GetDebugProtocolHost(input, output, testOutputHelper, terminateDebuggeeOnDispose: true, reverseRequests);
 		host.Run();
 		return (host, adapter);
 	}
@@ -76,9 +76,9 @@ public static partial class TestHelper
 		return debugProtocolHost;
 	}
 
-	public static DebugProtocolHost WithLaunchRequest(this DebugProtocolHost debugProtocolHost, string program, bool stopAtEntry, bool justMyCode)
+	public static DebugProtocolHost WithLaunchRequest(this DebugProtocolHost debugProtocolHost, string program, bool stopAtEntry, bool justMyCode, string console = "internalConsole")
 	{
-		debugProtocolHost.SendRequestSync(DebugAdapterProcessHelper.GetLaunchRequest(program, stopAtEntry, justMyCode));
+		debugProtocolHost.SendRequestSync(DebugAdapterProcessHelper.GetLaunchRequest(program, stopAtEntry, justMyCode, console));
 		return debugProtocolHost;
 	}
 	public static async Task<DebugProtocolHost> WaitForInitializedEvent(this DebugProtocolHost debugProtocolHost)

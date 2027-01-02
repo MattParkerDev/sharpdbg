@@ -80,7 +80,8 @@ public partial class ManagedDebugger
 	// hitMessage: a message that belongs only to the current hit, e.g. a condition that failed to evaluate, shown in place of the breakpoint's own
 	public delegate void BreakpointChangedHandler(BreakpointInfo breakpoint, string? hitMessage = null);
 	public event BreakpointChangedHandler? OnBreakpointChanged;
-	public event Func<LaunchInfo, int> SendRunInTerminalRequest = null!;
+	// The process id the client reports for the program it started in a terminal, if it knows it (VS Code does not)
+	public event Func<LaunchInfo, int?> SendRunInTerminalRequest = null!;
 
 	public EvalStatus EvalStatus { get; }
 

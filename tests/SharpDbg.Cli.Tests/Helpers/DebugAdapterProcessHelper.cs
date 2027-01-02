@@ -29,12 +29,12 @@ public static class DebugAdapterProcessHelper
 		return process;
 	}
 
-	public static DebugProtocolHost GetDebugProtocolHost(Stream inputStream, Stream outputStream, ITestOutputHelper testOutputHelper, bool terminateDebuggeeOnDispose = false)
+	public static DebugProtocolHost GetDebugProtocolHost(Stream inputStream, Stream outputStream, ITestOutputHelper testOutputHelper, bool terminateDebuggeeOnDispose = false, IDapRequestHandler? reverseRequests = null)
 	{
 		var debugProtocolHost = new DebugProtocolHost(inputStream, outputStream, terminateDebuggeeOnDispose, log: message =>
 		{
 			//testOutputHelper.WriteLine($"Log [DAP Host]: {message}");
-		});
+		}, reverseRequests);
 		return debugProtocolHost;
 	}
 
@@ -70,7 +70,7 @@ public static class DebugAdapterProcessHelper
 		};
 	}
 
-	public static LaunchArguments GetLaunchRequest(string program, bool stopAtEntry, bool justMyCode = true)
+	public static LaunchArguments GetLaunchRequest(string program, bool stopAtEntry, bool justMyCode = true, string console = "internalConsole")
 	{
 		return new LaunchArguments
 		{
@@ -80,7 +80,7 @@ public static class DebugAdapterProcessHelper
 				["type"] = "coreclr",
 				["program"] = program,
 				["cwd"] = Path.GetDirectoryName(program),
-				["console"] = "internalConsole",
+				["console"] = console,
 				["justMyCode"] = justMyCode,
 				["stopAtEntry"] = stopAtEntry
 			}

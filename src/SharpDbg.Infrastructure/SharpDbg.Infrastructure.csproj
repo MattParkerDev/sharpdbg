@@ -12,6 +12,7 @@
 		<Publicize IncludeCompilerGeneratedMembers="false" Include="Microsoft.CodeAnalysis.CSharp" />
 		<Publicize IncludeCompilerGeneratedMembers="false" Include="Microsoft.CodeAnalysis.ExpressionEvaluator.ExpressionCompiler" />
 		<Publicize IncludeCompilerGeneratedMembers="false" Include="Microsoft.CodeAnalysis.CSharp.ExpressionEvaluator.ExpressionCompiler" />
+		<Publicize IncludeCompilerGeneratedMembers="false" Include="Microsoft.Diagnostics.NETCore.Client" MemberPattern="^Microsoft\.Diagnostics\.NETCore\.Client\.(ReversedDiagnosticsServer|IpcEndpointInfo|IpcEndpoint|DiagnosticsClient)\b.*" />
 		<Publicize IncludeCompilerGeneratedMembers="false" Include="ICSharpCode.Decompiler" MemberPattern="^ICSharpCode\.Decompiler\.(CSharp\.Transforms\.RemoveEmbeddedAttributes|DebugInfo)\..*" />
 	</ItemGroup>
 

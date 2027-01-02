@@ -371,11 +371,15 @@ public class DebugAdapter : IDapRequestHandler
 			SupportsModulesRequest = true,
 			ExceptionBreakpointFilters =
 			[
-				new ExceptionBreakpointsFilter { Filter = "all", Label = "All Exceptions", Default = false },
-				new ExceptionBreakpointsFilter { Filter = "user-unhandled", Label = "User-Unhandled Exceptions", Default = true }
+				// Both take a condition in setExceptionBreakpoints' filterOptions (HandleSetExceptionBreakpointsAsync): saying so lets VS Code
+				// offer Edit Condition... on them
+				new ExceptionBreakpointsFilter { Filter = "all", Label = "All Exceptions", Default = false, SupportsCondition = true, ConditionDescription = ExceptionConditionDescription },
+				new ExceptionBreakpointsFilter { Filter = "user-unhandled", Label = "User-Unhandled Exceptions", Default = true, SupportsCondition = true, ConditionDescription = ExceptionConditionDescription }
 			]
 		};
 	}
+
+	private const string ExceptionConditionDescription = "Exception types, separated by commas (System.InvalidOperationException, MyApp.MyException); ! before the list for all but these";
 
 	private ValueTask<DapResult<LaunchResponse>> HandleLaunchAsync(LaunchArguments arguments)
 	{

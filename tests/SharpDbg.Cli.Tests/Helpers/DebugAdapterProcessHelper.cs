@@ -7,7 +7,7 @@ namespace SharpDbg.Cli.Tests.Helpers;
 
 public static class DebugAdapterProcessHelper
 {
-	public static Process GetDebugAdapterProcess()
+	public static Process GetDebugAdapterProcess(Action<ProcessStartInfo>? configure = null)
 	{
 		var process = new Process
 		{
@@ -25,6 +25,7 @@ public static class DebugAdapterProcessHelper
 			}
 		};
 		if (File.Exists(process.StartInfo.FileName) is false) throw new FileNotFoundException("SharpDbg executable not found", process.StartInfo.FileName);
+		configure?.Invoke(process.StartInfo);
 		process.Start();
 		return process;
 	}

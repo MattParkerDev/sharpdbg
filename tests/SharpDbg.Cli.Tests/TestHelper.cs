@@ -30,9 +30,9 @@ public static partial class TestHelper
 		return result;
 	}
 
-	public static (DebugProtocolHost, IDisposable DebugAdapterDisposable, Process DebuggableProcess) GetRunningDebugProtocolHostOop(ITestOutputHelper testOutputHelper, bool startSuspended, string debuggee = DebuggableProcessHelper.DebuggableConsoleApp)
+	public static (DebugProtocolHost, IDisposable DebugAdapterDisposable, Process DebuggableProcess) GetRunningDebugProtocolHostOop(ITestOutputHelper testOutputHelper, bool startSuspended, string debuggee = DebuggableProcessHelper.DebuggableConsoleApp, Action<ProcessStartInfo>? configureAdapter = null)
 	{
-		var process = DebugAdapterProcessHelper.GetDebugAdapterProcess();
+		var process = DebugAdapterProcessHelper.GetDebugAdapterProcess(configureAdapter);
 		return GetRunningDebugProtocolHostCore(testOutputHelper, startSuspended, process.StandardInput.BaseStream, process.StandardOutput.BaseStream, new ProcessKiller(process), debuggee);
 	}
 

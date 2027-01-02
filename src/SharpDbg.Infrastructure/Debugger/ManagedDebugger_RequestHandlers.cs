@@ -512,6 +512,7 @@ public partial class ManagedDebugger
 				stackFrameInfo.Column = sourceInfo.Value.StartColumn;
 				stackFrameInfo.EndColumn = sourceInfo.Value.EndColumn;
 				stackFrameInfo.Source = sourceInfo.Value.FilePath;
+				stackFrameInfo.SourceReference = GetSourceReference(module, sourceInfo.Value.FilePath);
 				stackFrameInfo.DecompiledSourceInfo = sourceInfo.Value.DecompiledSourceInfo;
 			}
 		}
@@ -542,7 +543,8 @@ public partial class ManagedDebugger
 			Source = source?.FilePath,
 			IsUserCode = frame.Module.IsUserCode,
 			IsResolved = frame.Module.MetadataReader.HasSymbols,
-			DecompiledSourceInfo = source?.DecompiledSourceInfo
+			DecompiledSourceInfo = source?.DecompiledSourceInfo,
+			SourceReference = source is { } found ? GetSourceReference(frame.Module, found.FilePath) : null
 		};
 	}
 

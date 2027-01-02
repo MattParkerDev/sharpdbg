@@ -27,6 +27,8 @@ public partial class ManagedDebugger
 			throw new InvalidOperationException("Active frame is not an IL frame");
 		var function = ilFrame.Function;
 		var module = _modules[function.Module.BaseAddress];
+		// Symbols from a symbol server first (a search only starts when the stop may decompile); decompiled ones are replaced once they are in
+		TryLoadSymbolsFromServers(module, wait: decompileIfNeeded);
 		if (module.MetadataReader.HasSymbols is false && decompileIfNeeded)
 		{
 			// No PDB on disk — generate one via decompilation and update the module entry

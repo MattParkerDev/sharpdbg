@@ -162,6 +162,7 @@ public partial class ManagedDebugger
 	private SourceInfo? GetSyntheticAsyncFrameSourceInfo(SyntheticAsyncCallerFrame frame, ThreadId threadId, FrameStackDepth physicalFrameStackDepth, bool decompileIfNeeded)
 	{
 		var module = frame.Module;
+		TryLoadSymbolsFromServers(module, wait: decompileIfNeeded);
 		if (module.MetadataReader.HasSymbols is false && decompileIfNeeded)
 		{
 			// No PDB on disk — generate one via decompilation and update the module entry

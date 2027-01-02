@@ -169,6 +169,8 @@ public partial class ManagedDebugger
 		_session = new SessionState.RemoteAttachRequested(remoteAttachInfo);
 	}
 
+	private static readonly TimeSpan TerminalStartupTimeout = TimeSpan.FromSeconds(60);
+
 	/// <summary>
 	/// Called when DAP configuration is complete - performs deferred launch or attach
 	/// </summary>
@@ -180,10 +182,22 @@ public partial class ManagedDebugger
 		switch (_session)
 		{
 			case SessionState.LaunchRequested { LaunchInfo: { LaunchRequestConsoleType: LaunchRequestConsoleType.ExternalTerminal or LaunchRequestConsoleType.IntegratedTerminal } launchInfo }:
-				var launchedProcessId = await Task.Run(() => SendRunInTerminalRequest.Invoke(launchInfo)); // get off the dispatcher thread
-				StartAttach(launchedProcessId);
-				await DiagnosticClientHelper.DiagnosticClientResumeRuntime(launchedProcessId);
+			{
+				// The client starts the program. Its runtime connects to this port and waits there, which tells the process apart from the
+				// terminal's shell and holds it before any user code runs, whatever process id the client reports
+				await using var startupPort = StartupDiagnosticPort.Create();
+				startupPort.AddTo(launchInfo.Env);
+				var response = Task.Run(() => SendRunInTerminalRequest.Invoke(launchInfo)); // get off the dispatcher thread
+				var connection = startupPort.WaitForRuntime(TerminalStartupTimeout);
+				// Don't wait for the response first: VS Code answers an external terminal's runInTerminal only once the terminal program has
+				// ended (Linux: an xterm-like terminal runs until the program ends), and the program waits for us. A failed request throws here
+				if (await Task.WhenAny(response, connection) == response) await response;
+				var runtime = await connection;
+				if (response is { IsCompletedSuccessfully: true, Result: { } reported } && reported != runtime.ProcessId) _logger?.Invoke($"The client reported process {reported}, the runtime that connected is process {runtime.ProcessId}");
+				StartAttach(runtime.ProcessId);
+				runtime.ResumeRuntime();
 				break;
+			}
 			case SessionState.LaunchRequested { LaunchInfo: var launchInfo }:
 				await PerformLaunch(launchInfo);
 				break;

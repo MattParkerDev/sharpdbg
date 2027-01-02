@@ -41,7 +41,7 @@ public partial class ManagedDebugger
 		{
 			var ilOffset = ilFrame.IP.pnOffset;
 			var methodToken = function.Token;
-			var sourceInfo = module.MetadataReader.GetSourceLocationForOffset(methodToken, ilOffset);
+			var sourceInfo = module.MetadataReader.GetSourceLocationForOffset(methodToken, ilOffset, function.GetEnCVersion());
 			if (sourceInfo is not null)
 			{
 				DecompiledSourceInfo? decompiledSourceInfo = null;

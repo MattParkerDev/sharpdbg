@@ -232,7 +232,7 @@ public partial class AsyncStepper
 
 	private bool LeavesMethod(ICorDebugILFrame frame) =>
 		MetadataReaderOf(frame) is { } reader && StepRangeOf(frame, frame.IP.pnOffset) is var (_, end)
-		&& reader.HasNoVisibleSequencePointFrom((int)frame.Function.Token, end);
+		&& reader.HasNoVisibleSequencePointFrom((int)frame.Function.Token, end, frame.Function.GetEnCVersion());
 
 	private bool IsRuntimeAsync(ICorDebugILFrame frame) => MetadataReaderOf(frame)?.IsRuntimeAsync((int)frame.Function.Token) is true;
 
@@ -248,7 +248,7 @@ public partial class AsyncStepper
 
 	private (int Start, int End)? StepRangeOf(ICorDebugILFrame frame, int ilOffset)
 	{
-		if (MetadataReaderOf(frame)?.GetStartAndEndSequencePointIlOffsetsForIlOffset((int)frame.Function.Token, ilOffset) is not var (start, end)) return null;
+		if (MetadataReaderOf(frame)?.GetStartAndEndSequencePointIlOffsetsForIlOffset((int)frame.Function.Token, ilOffset, frame.Function.GetEnCVersion()) is not var (start, end)) return null;
 		return (start, start == end ? frame.Function.ILCode.Size : end);
 	}
 

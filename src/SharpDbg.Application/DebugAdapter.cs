@@ -83,6 +83,7 @@ public class DebugAdapter : IDapRequestHandler
 		Connection = new DapConnection(input, output, this, new DapConnectionOptions { Log = _logger });
 		Connection.RegisterRequest<ResolveStackFrameArguments>();
 		Connection.RegisterRequest<VsCustomMessageArguments>();
+		Connection.RegisterRequest<ApplyDeltasArguments>();
 	}
 
 	public ValueTask<DapResponse> HandleRequestAsync(IDapRequest request, DapRequestContext context) => request switch
@@ -114,6 +115,7 @@ public class DebugAdapter : IDapRequestHandler
 		TerminateArguments args => Respond(args, HandleTerminateAsync),
 		ExceptionInfoArguments args => Respond(args, HandleExceptionInfoAsync),
 		VsCustomMessageArguments args => Respond(args, HandleVsCustomMessage),
+		ApplyDeltasArguments args => Respond(args, HandleApplyDeltasAsync),
 		_ => NotSupported(request),
 	};
 
@@ -340,6 +342,16 @@ public class DebugAdapter : IDapRequestHandler
 	}
 
 	// Command handlers
+	private ValueTask<DapResult<ApplyDeltasResponse>> HandleApplyDeltasAsync(ApplyDeltasArguments arguments)
+	{
+		return RunLocked<ApplyDeltasResponse>("Failed to apply the changes", () =>
+		{
+			_debugger.ApplyModuleUpdates([.. arguments.Updates.Select(update => new ManagedModuleUpdate(update.ModuleId, update.MetadataDelta, update.IlDelta, update.PdbDelta ?? [],
+				[.. (update.SequencePoints ?? []).Select(document => new SequencePointUpdates(document.FileName, [.. document.LineUpdates.Select(line => new SourceLineUpdate(line.OldLine, line.NewLine))]))]))]);
+			return new ApplyDeltasResponse();
+		});
+	}
+
 	private static DapResult<VsCustomMessageResponse> HandleVsCustomMessage(VsCustomMessageArguments arguments) => new VsCustomMessageResponse();
 
 	private DapResult<Capabilities> HandleInitialize(InitializeArguments arguments, DapRequestContext context)
@@ -369,6 +381,7 @@ public class DebugAdapter : IDapRequestHandler
 			SupportsGotoTargetsRequest = true,
 			SupportsBreakpointLocationsRequest = true,
 			SupportsModulesRequest = true,
+			AdditionalProperties = new() { ["supportsHotReload"] = true },
 			ExceptionBreakpointFilters =
 			[
 				new ExceptionBreakpointsFilter { Filter = "all", Label = "All Exceptions", Default = false },
@@ -394,6 +407,8 @@ public class DebugAdapter : IDapRequestHandler
 			var stopAtEntry = GetConfigValue<bool?>(config, "stopAtEntry") ?? false;
 			var justMyCode = GetConfigValue<bool?>(config, "justMyCode") ?? true;
 			var console = GetConfigValue<string>(config, "console");
+			// The runtime lets a debugger update only the modules it loaded with this set, see applyDeltas. An env given in the launch wins
+			if (GetConfigValue<bool?>(config, "hotReload") is true) env.TryAdd("DOTNET_MODIFIABLE_ASSEMBLIES", "debug");
 			LaunchRequestConsoleType? launchRequestConsoleType = console switch
 			{
 				"integratedTerminal" => LaunchRequestConsoleType.IntegratedTerminal,

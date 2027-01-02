@@ -7,9 +7,9 @@ public partial class ModuleMetadataReader
 {
 	private sealed record MethodCandidate(
 	int Token,
-	SequencePoint FirstSp,      // smallest End where EndLine >= line (next-line snapping)
-	SequencePoint LastSp,       // largest End where EndLine >= line
-	SequencePoint? CoveringSp)  // latest Start where the requested source position is covered
+	SourceSequencePoint FirstSp,      // smallest End where EndLine >= line (next-line snapping)
+	SourceSequencePoint LastSp,       // largest End where EndLine >= line
+	SourceSequencePoint? CoveringSp)  // latest Start where the requested source position is covered
 	{
 		public bool CoversLine => CoveringSp.HasValue;
 	}
@@ -18,16 +18,14 @@ public partial class ModuleMetadataReader
 	/// a relative path's folders do not all match, or an absolute path names a different file that exists on disk
 	public SourceDocumentMatch? FindDocument(string sourceFilePath)
 	{
-		var reader = _pdbMetadataReader;
-		if (reader is null) return null;
+		if (_pdbMetadataReader is null) return null;
 		var requestedComponents = SourceDocumentMatch.GetPathComponents(sourceFilePath);
 		if (requestedComponents.Count is 0) return null;
 		var isRelative = SourceDocumentMatch.IsRelativePath(sourceFilePath);
 
 		SourceDocumentMatch? best = null;
-		foreach (var handle in reader.Documents)
+		foreach (var (handle, documentPath) in GetDocuments())
 		{
-			var documentPath = reader.GetString(reader.GetDocument(handle).Name);
 			var documentComponents = SourceDocumentMatch.GetPathComponents(documentPath);
 			var matchingComponents = SourceDocumentMatch.CountMatchingTrailingComponents(requestedComponents, documentComponents);
 			if (matchingComponents is 0) continue; // not even the file name
@@ -46,14 +44,12 @@ public partial class ModuleMetadataReader
 
 	public ResolvedBreakpoint? ResolveBreakpoint(SourceDocumentMatch document, int line, int? column = null)
 	{
-		var reader = _pdbMetadataReader;
-		if (reader is null) return null;
-		if (GetSequencePointsByDocument(reader).TryGetValue(document.Handle, out var sequencePoints) is false) return null;
+		if (GetSequencePointsByDocument().TryGetValue(document.Handle, out var sequencePoints) is false) return null;
 
 		var candidates = CollectCandidates(sequencePoints, line, column);
 		if (candidates.Count == 0) return null;
 
-		var docPath = reader.GetString(reader.GetDocument(document.Handle).Name);
+		var docPath = GetDocumentName(document.Handle);
 		var covering = candidates.Where(c => c.CoversLine).ToList();
 
 		if (covering.Count == 0)
@@ -95,13 +91,13 @@ public partial class ModuleMetadataReader
 		return NewResolvedBreakpoint(outer.Token, outer.CoveringSp!.Value, docPath);
 	}
 
-	private static List<MethodCandidate> CollectCandidates(List<(int MethodToken, SequencePoint SequencePoint)> sequencePoints, int line, int? column)
+	private static List<MethodCandidate> CollectCandidates(List<(int MethodToken, SourceSequencePoint SequencePoint)> sequencePoints, int line, int? column)
 	{
 		var candidates = new List<MethodCandidate>();
 		int currentToken = 0;
-		SequencePoint? firstSp = null;
-		SequencePoint? lastSp = null;
-		SequencePoint? coveringSp = null;
+		SourceSequencePoint? firstSp = null;
+		SourceSequencePoint? lastSp = null;
+		SourceSequencePoint? coveringSp = null;
 
 		foreach (var (token, sp) in sequencePoints)
 		{
@@ -126,7 +122,7 @@ public partial class ModuleMetadataReader
 		if (firstSp is not null) candidates.Add(new MethodCandidate(currentToken, firstSp.Value, lastSp!.Value, coveringSp));
 		return candidates;
 	}
-	private static ResolvedBreakpoint NewResolvedBreakpoint(int token, SequencePoint sp, string docPath) =>
+	private static ResolvedBreakpoint NewResolvedBreakpoint(int token, SourceSequencePoint sp, string docPath) =>
 		new(token, sp.Offset, sp.StartLine, sp.EndLine, sp.StartColumn, sp.EndColumn, docPath);
 }
 
@@ -193,26 +189,26 @@ internal readonly record struct LineCol(int Line, int Column) : IComparable<Line
 
 file static class LineColExtensions
 {
-	public static LineCol Start(this SequencePoint sp) => new(sp.StartLine, sp.StartColumn);
-	public static LineCol End(this SequencePoint sp) => new(sp.EndLine, sp.EndColumn);
+	public static LineCol Start(this SourceSequencePoint sp) => new(sp.StartLine, sp.StartColumn);
+	public static LineCol End(this SourceSequencePoint sp) => new(sp.EndLine, sp.EndColumn);
 }
 file static class SequencePointExtensions
 {
-	public static bool IsBeforeRequestedPosition(this SequencePoint sp, int requestedLine, int? requestedColumn)
+	public static bool IsBeforeRequestedPosition(this SourceSequencePoint sp, int requestedLine, int? requestedColumn)
 	{
 		return requestedColumn is null
 			? sp.EndLine < requestedLine
 			: sp.End() < new LineCol(requestedLine, requestedColumn.Value);
 	}
 
-	public static bool CoversRequestedPosition(this SequencePoint sp, int requestedLine, int? requestedColumn)
+	public static bool CoversRequestedPosition(this SourceSequencePoint sp, int requestedLine, int? requestedColumn)
 	{
 		return requestedColumn is null
 			? sp.StartLine <= requestedLine
 			: new LineCol(requestedLine, requestedColumn.Value) is var requestedPosition && sp.Start() <= requestedPosition && requestedPosition <= sp.End();
 	}
 
-	public static bool ShouldReplaceCoveringSequencePoint(this SequencePoint sp, SequencePoint? coveringSp, int? requestedColumn)
+	public static bool ShouldReplaceCoveringSequencePoint(this SourceSequencePoint sp, SourceSequencePoint? coveringSp, int? requestedColumn)
 	{
 		if (coveringSp is null) return true;
 

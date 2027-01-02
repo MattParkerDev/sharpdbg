@@ -36,7 +36,7 @@ public partial class ManagedDebugger
 		var currentIlOffset = corDebugIlFrame.IP.pnOffset;
 		foreach (var (index, localVariableCorDebugValue) in localVariables.Index())
 		{
-			var localVariableName = module.MetadataReader.GetLocalVariableName(corDebugFunction.Token, index, currentIlOffset);
+			var localVariableName = module.MetadataReader.GetLocalVariableName(corDebugFunction.Token, index, currentIlOffset, corDebugFunction.GetEnCVersion());
 			if (localVariableName is null) continue; // Compiler generated locals will not be found. E.g. DefaultInterpolatedStringHandler
 			if (IsLambdaDisplayClass(localVariableCorDebugValue))
 			{
@@ -181,7 +181,7 @@ public partial class ManagedDebugger
 		var currentIlOffset = corDebugIlFrame.IP.pnOffset;
 		foreach (var (index, localVariableCorDebugValue) in corDebugIlFrame.LocalVariables.Index())
 		{
-			if (module.MetadataReader.GetLocalVariableName(corDebugFunction.Token, index, currentIlOffset) is null) continue;
+			if (module.MetadataReader.GetLocalVariableName(corDebugFunction.Token, index, currentIlOffset, corDebugFunction.GetEnCVersion()) is null) continue;
 			if (IsLambdaDisplayClass(localVariableCorDebugValue) is false) continue;
 			var corClass = localVariableCorDebugValue.ExactType.Class;
 			var metadataImport = corClass.Module.GetMetaDataInterface<IMetaDataImport>();

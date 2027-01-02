@@ -238,24 +238,16 @@ public partial class ModuleMetadataReader : IDisposable
 		_pdbMetadataReader = reader;
 		SymbolFilePath = pdbPath;
 		_sequencePointsByDocument = null;
+		_documentsByName = null;
 	}
 
-	public (string sourceFilePath, int startLine, int endLine, int startColumn, int endColumn)? GetSourceLocationForOffset(int methodToken, int ilOffset)
+	public (string sourceFilePath, int startLine, int endLine, int startColumn, int endColumn)? GetSourceLocationForOffset(int methodToken, int ilOffset, int version = LatestVersion)
 	{
-		var reader = _pdbMetadataReader;
-		if (reader is null) return null;
-		var methodHandle = MetadataTokens.MethodDefinitionHandle(methodToken);
-		var methodDebugInfo = reader.GetMethodDebugInformation(methodHandle);
-
-		var sequencePoint = GetSequencePointForOffset(methodToken, ilOffset, skipHidden: true);
+		var sequencePoint = GetSequencePointForOffset(methodToken, ilOffset, version, skipHidden: true);
 
 		if (sequencePoint is null) return null;
 		var sp = sequencePoint.Value;
-
-		var spDocument = sp.Document.IsNil ? methodDebugInfo.Document : sp.Document;
-		var document = reader.GetDocument(spDocument);
-		var documentFilePath = reader.GetString(document.Name);
-		return (documentFilePath, sp.StartLine, sp.EndLine, sp.StartColumn, sp.EndColumn);
+		return (GetDocumentName(sp.Document), sp.StartLine, sp.EndLine, sp.StartColumn, sp.EndColumn);
 	}
 
 	/// <summary>
@@ -263,19 +255,13 @@ public partial class ModuleMetadataReader : IDisposable
 	/// Unlike source-location lookup, this must retain hidden points so stepping does not
 	/// incorrectly map a compiler-generated async continuation back to prior user code.
 	/// </summary>
-	public bool IsCurrentSequencePointHidden(int methodToken, int ilOffset) => GetSequencePointForOffset(methodToken, ilOffset)?.IsHidden is true;
+	public bool IsCurrentSequencePointHidden(int methodToken, int ilOffset, int version = LatestVersion) => GetSequencePointForOffset(methodToken, ilOffset, version)?.IsHidden is true;
 
-	private SequencePoint? GetSequencePointForOffset(int methodToken, int ilOffset, bool skipHidden = false)
+	private SourceSequencePoint? GetSequencePointForOffset(int methodToken, int ilOffset, int version, bool skipHidden = false)
 	{
-		var reader = _pdbMetadataReader;
-		if (reader is null) return null;
-		var methodHandle = MetadataTokens.MethodDefinitionHandle(methodToken);
-		var methodDebugInfo = reader.GetMethodDebugInformation(methodHandle);
-		if (methodDebugInfo.SequencePointsBlob.IsNil) return null;
-
 		// PDB sequence points are ordered by offset; retain the last eligible point at or before the IP.
-		SequencePoint? currentPoint = null;
-		foreach (var sequencePoint in methodDebugInfo.GetSequencePoints())
+		SourceSequencePoint? currentPoint = null;
+		foreach (var sequencePoint in GetSequencePoints(methodToken, version))
 		{
 			if (sequencePoint.Offset > ilOffset) break;
 			if (skipHidden && sequencePoint.IsHidden) continue;
@@ -287,24 +273,13 @@ public partial class ModuleMetadataReader : IDisposable
 
 	internal ResolvedBreakpoint? ResolveBreakpointAtMethodEntry(int methodToken)
 	{
-		var reader = _pdbMetadataReader;
-		if (reader is null) return null;
-		var methodHandle = MetadataTokens.MethodDefinitionHandle(methodToken);
-		var methodDebugInfo = reader.GetMethodDebugInformation(methodHandle);
-		if (methodDebugInfo.SequencePointsBlob.IsNil) return null;
-		SequencePoint? sequencePoint = null;
-		foreach (var candidate in methodDebugInfo.GetSequencePoints())
+		foreach (var sequencePoint in GetSequencePoints(methodToken))
 		{
-			if (candidate.IsHidden) continue;
-			sequencePoint = candidate;
-			break;
+			if (sequencePoint.IsHidden) continue;
+			return new ResolvedBreakpoint(methodToken, sequencePoint.Offset, sequencePoint.StartLine, sequencePoint.EndLine,
+				sequencePoint.StartColumn, sequencePoint.EndColumn, GetDocumentName(sequencePoint.Document));
 		}
-		if (sequencePoint is null) return null;
-		var documentHandle = sequencePoint.Value.Document.IsNil ? methodDebugInfo.Document : sequencePoint.Value.Document;
-		if (documentHandle.IsNil) return null;
-		var document = reader.GetDocument(documentHandle);
-		return new ResolvedBreakpoint(methodToken, sequencePoint.Value.Offset, sequencePoint.Value.StartLine, sequencePoint.Value.EndLine,
-			sequencePoint.Value.StartColumn, sequencePoint.Value.EndColumn, reader.GetString(document.Name));
+		return null;
 	}
 
 	public ImmutableArray<string> GetImportedNamespaces(int methodToken)
@@ -348,13 +323,9 @@ public partial class ModuleMetadataReader : IDisposable
 		return namespaces.ToImmutable();
 	}
 
-	public string? GetLocalVariableName(int methodToken, int localIndex, int currentIlOffset)
+	public string? GetLocalVariableName(int methodToken, int localIndex, int currentIlOffset, int version = LatestVersion)
 	{
-		var reader = _pdbMetadataReader;
-		if (reader is null) return null;
-		var methodHandle = MetadataTokens.MethodDefinitionHandle(methodToken);
-
-		var localScopes = reader.GetLocalScopes(methodHandle);
+		if (GetLocalScopes(methodToken, version) is not var (reader, localScopes)) return null;
 		foreach (var scopeHandle in localScopes)
 		{
 			var scope = reader.GetLocalScope(scopeHandle);
@@ -402,21 +373,13 @@ public partial class ModuleMetadataReader : IDisposable
 		return null;
 	}
 
-	public (int ilStartOffset, int ilEndOffset)? GetStartAndEndSequencePointIlOffsetsForIlOffset(int methodToken, int ip)
+	public (int ilStartOffset, int ilEndOffset)? GetStartAndEndSequencePointIlOffsetsForIlOffset(int methodToken, int ip, int version = LatestVersion)
 	{
-		var reader = _pdbMetadataReader;
-		if (reader is null) return null;
-		var methodHandle = MetadataTokens.MethodDefinitionHandle(methodToken);
-		var debugInfo = reader.GetMethodDebugInformation(methodHandle);
-
-		if (debugInfo.SequencePointsBlob.IsNil) return null;
-
 		// Get valid, ordered sequence points
-		var points = debugInfo
-			.GetSequencePoints()
+		var points = GetSequencePoints(methodToken, version)
 			.Where(sp => sp.StartLine != 0 && sp.IsHidden is false)
 			.OrderBy(sp => sp.Offset)
-			.Cast<SequencePoint?>()
+			.Cast<SourceSequencePoint?>()
 			.ToList();
 
 		if (points.Count is 0) return null;
@@ -444,17 +407,13 @@ public partial class ModuleMetadataReader : IDisposable
 		{
 			throw new InvalidOperationException("IL Frame IP is unmapped or has no info");
 		}
-		var nextUserCodeIlOffset = GetNextUserCodeIlOffset(methodToken, ipResult.pnOffset);
+		var nextUserCodeIlOffset = GetNextUserCodeIlOffset(methodToken, ipResult.pnOffset, method.GetEnCVersion());
 		return (ipResult.pnOffset, nextUserCodeIlOffset);
 	}
 
-	public int? GetNextUserCodeIlOffset(int methodToken, int currentIlOffset)
+	public int? GetNextUserCodeIlOffset(int methodToken, int currentIlOffset, int version = LatestVersion)
 	{
-		var reader = _pdbMetadataReader;
-		if (reader is null) return null;
-		var methodHandle = MetadataTokens.MethodDefinitionHandle(methodToken);
-		var debugInfo = reader.GetMethodDebugInformation(methodHandle);
-		foreach (var sequencePoint in debugInfo.GetSequencePoints())
+		foreach (var sequencePoint in GetSequencePoints(methodToken, version))
 		{
 			if (sequencePoint.StartLine is 0 or SequencePoint.HiddenLine)
 				continue;
@@ -534,13 +493,10 @@ public partial class ModuleMetadataReader : IDisposable
 		};
 	}
 
-	public AsyncMethodSteppingInfo? GetAsyncMethodSteppingInfo(int methodToken)
+	public AsyncMethodSteppingInfo? GetAsyncMethodSteppingInfo(int methodToken, int version = LatestVersion)
 	{
-		var reader = _pdbMetadataReader;
-		if (reader is null) return null;
-		var methodHandle = MetadataTokens.MethodDefinitionHandle(methodToken);
-		//var methodDebugInfoHandle = methodHandle.ToDebugInformationHandle();
-		var entityHandle = MetadataTokens.EntityHandle(methodToken);
+		if (GetMethodVersion(methodToken, version) is not var (reader, methodHandle, _)) return null;
+		EntityHandle entityHandle = methodHandle;
 
 		var result = new AsyncMethodSteppingInfo();
 		bool foundOffset = false;
@@ -570,22 +526,22 @@ public partial class ModuleMetadataReader : IDisposable
 		if (result.AwaitInfos.Count == 0)
 			return null;
 
-		// Find last IL offset for user code in this method
-		var debugInfo = reader.GetMethodDebugInformation(methodHandle);
-		var kickoffMethod = debugInfo.GetStateMachineKickoffMethod();
-		if (kickoffMethod.IsNil is false) result.KickoffMethodToken = MetadataTokens.GetToken(kickoffMethod);
-
-		if (!debugInfo.SequencePointsBlob.IsNil)
+		// An update does not change which method starts the state machine: the module's PDB has it
+		if (_pdbMetadataReader is { } pdbReader && MetadataTokens.GetRowNumber(MetadataTokens.MethodDefinitionHandle(methodToken)) <= pdbReader.MethodDebugInformation.Count
+			&& pdbReader.GetMethodDebugInformation(MetadataTokens.MethodDefinitionHandle(methodToken)).GetStateMachineKickoffMethod() is { IsNil: false } kickoffMethod)
 		{
-			foreach (var sp in debugInfo.GetSequencePoints())
-			{
-				// Skip hidden sequence points and invalid lines
-				if (sp.StartLine == 0 || sp.IsHidden || sp.Offset < 0)
-					continue;
+			result.KickoffMethodToken = MetadataTokens.GetToken(kickoffMethod);
+		}
 
-				result.LastUserCodeIlOffset = sp.Offset;
-				foundOffset = true;
-			}
+		// Find last IL offset for user code in this method
+		foreach (var sp in GetSequencePoints(methodToken, version))
+		{
+			// Skip hidden sequence points and invalid lines
+			if (sp.StartLine == 0 || sp.IsHidden || sp.Offset < 0)
+				continue;
+
+			result.LastUserCodeIlOffset = sp.Offset;
+			foundOffset = true;
 		}
 
 		if (!foundOffset)
@@ -597,19 +553,11 @@ public partial class ModuleMetadataReader : IDisposable
 	/// <summary>
 	/// Get all source files referenced in the PDB
 	/// </summary>
-	public IEnumerable<string> GetSourceFiles()
-	{
-		var reader = _pdbMetadataReader;
-		if (reader is null) yield break;
-		foreach (var handle in reader.Documents)
-		{
-			var document = reader.GetDocument(handle);
-			yield return reader.GetString(document.Name);
-		}
-	}
+	public IEnumerable<string> GetSourceFiles() => GetDocuments().Select(document => document.Name);
 
 	public void Dispose()
 	{
+		DisposeEditAndContinue();
 		_pdbProvider?.Dispose();
 		_peReader.Dispose();
 	}

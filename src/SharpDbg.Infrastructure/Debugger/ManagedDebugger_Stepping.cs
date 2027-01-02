@@ -146,7 +146,7 @@ public partial class ManagedDebugger
 				}
 				var function = thread.ActiveFrame.Function;
 				if (runtimeAsync.Step.ResumesPast && thread.ActiveFrame is ICorDebugILFrame resumed
-				    && _modules[function.Module.BaseAddress].MetadataReader.IsVisibleSequencePointStart((int)function.Token, resumed.IP.pnOffset))
+				    && _modules[function.Module.BaseAddress].MetadataReader.IsVisibleSequencePointStart((int)function.Token, resumed.IP.pnOffset, function.GetEnCVersion()))
 				{
 					_logger?.Invoke($"The awaiting method goes on past the await's statement on thread {thread.Id}: the step ends there");
 					ReportStopAtActiveFrame(thread, "step");
@@ -217,7 +217,7 @@ public partial class ManagedDebugger
 			var metadataReader = _modules[frame.Function.Module.BaseAddress].MetadataReader;
 
 			var currentIlOffset = ilFrame.IP.pnOffset;
-			var nullableResult = metadataReader.GetStartAndEndSequencePointIlOffsetsForIlOffset(frame.Function.Token, currentIlOffset);
+			var nullableResult = metadataReader.GetStartAndEndSequencePointIlOffsetsForIlOffset(frame.Function.Token, currentIlOffset, frame.Function.GetEnCVersion());
 			if (nullableResult is var (startIlOffset, statementEndIlOffset))
 			{
 				if (startIlOffset == statementEndIlOffset)
@@ -352,7 +352,7 @@ public partial class ManagedDebugger
 		var function = ilFrame.Function;
 		var metadataReader = _modules[function.Module.BaseAddress].MetadataReader;
 		var ip = ilFrame.IP.pnOffset;
-		if (metadataReader.GetNextUserCodeIlOffset(function.Token, ip) is not { } firstLineOffset)
+		if (metadataReader.GetNextUserCodeIlOffset(function.Token, ip, function.GetEnCVersion()) is not { } firstLineOffset)
 		{
 			// No source for MoveNext either: step on as from any other method without source
 			SetupStepper(thread, StepType.StepIn);
@@ -393,10 +393,10 @@ public partial class ManagedDebugger
 			StartStep(runtimeAsyncStep);
 			return true;
 		}
-		var asyncInfo = metadataReader.GetAsyncMethodSteppingInfo(function.Token);
+		var asyncInfo = metadataReader.GetAsyncMethodSteppingInfo(function.Token, function.GetEnCVersion());
 		if (asyncInfo is null) return false;
 		var ip = ilFrame.IP.pnOffset;
-		if (metadataReader.GetStartAndEndSequencePointIlOffsetsForIlOffset(function.Token, ip) is not var (_, statementEnd)) return false;
+		if (metadataReader.GetStartAndEndSequencePointIlOffsetsForIlOffset(function.Token, ip, function.GetEnCVersion()) is not var (_, statementEnd)) return false;
 		if (asyncInfo.AwaitInfos.Any(info => info.YieldOffset >= ip && info.YieldOffset < statementEnd) is false) return false;
 
 		StartStep(await _asyncStepper.TryCreateAsyncStep(thread, StepType.StepOver, stopAfterAwait) ?? new StepState.Simple(CreateStepper(thread, StepType.StepOver)));
